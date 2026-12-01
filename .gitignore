@@ -6,3 +6,10 @@
 reviews/*.log
 advisor/*.err
 advisor/relay*.txt
+*.jks
+*.keystore
+*.p12
+.env
+config.toml
+advisor/answer.md
+*.out

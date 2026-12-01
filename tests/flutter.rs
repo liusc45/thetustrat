@@ -2,13 +2,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use tempfile::TempDir;
 use thetustrat::apk::{self, Via};
 use thetustrat::config::{Config, RunContext};
 use thetustrat::error::FatratError;
 use thetustrat::flutter::{self, Abi, CarrierSpec, KeystoreRef};
 use thetustrat::spec::{PayloadSpec, RouteId};
 use thetustrat::verify::ArtifactKind;
-use tempfile::TempDir;
 
 const RELEASE_DIGEST: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 const DEBUG_DIGEST: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";

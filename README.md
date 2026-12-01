@@ -8,6 +8,8 @@
 
 **An offensive-tooling orchestrator that fails fast with context, or ships a verified artifact. Never a false success.**
 
+![thetustrat — crab banner](assets/banner.svg)
+
 `thetustrat` is a Rust rewrite of the idea behind [TheFatRat](https://github.com/Screetsec/TheFatRat) (bash, frozen in 2022): generate payloads with `msfvenom`, package them, start listeners and automate post-exploitation. It is not a 1:1 port — it is a new tool that keeps the flows that still work and drops what no longer does.
 
 > **Authorized lab use only.** Using it against systems without prior mutual consent is illegal. The authors assume no liability for misuse. The binary **never runs** what it generates: it produces artifacts and scripts, and verifies them without executing them.
@@ -230,4 +232,21 @@ Complementary to Metasploit's official MCP plugin (`load mcp`), which operates i
 
 ## Credits and license
 
-Original idea and flows: **TheFatRat** by Edo Maland ~ @screetsec (GPL-3.0). The multi-agent plans and reviews behind this design live in `PLAN.md` and `reviews/`. Metasploit is a Rapid7 project; Flutter is a Google project. All `thetustrat` code is new.
+Original idea and flows: **TheFatRat** by Edo Maland ~ @screetsec (GPL-3.0) —
+see **[AUTHORS.md](AUTHORS.md)** for the full credit list, including the multi-agent contributors.
+The multi-agent plans and reviews behind this design live in `PLAN.md` and `reviews/`.
+Metasploit is a Rapid7 project; Flutter is a Google project. All `thetustrat` code is new.
+
+## Known gaps in v0.1.0 (read before an engagement)
+
+From the self-audit in `reviews/agy-gap-audit.md`, the honest state:
+
+- **The carriers are inert by design right now.** `build` (without `mmx`) and `apk` produce a
+  *verified container*, but the loader shim that would decode/run the payload is still a `TODO`
+  in the templates (`templates/cpp/carrier.cpp`, `MainActivity.kt`). Treat those artifacts as
+  build-system output, not as a working carrier; the lab roundtrip is pending. A warning is
+  printed on every such build.
+- The Windows host build path is untested on a real Windows machine (`src/cpp/msvc.rs`).
+- The HTTP `/v1/*` routes do not yet apply the `/mcp` Host allowlist or the build semaphore;
+  keep `serve` on loopback without a token, as enforced.
+- `Via::Apktool`, `runs/<id>/failures/` and the opencode skill are pending.

@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use serde_json::json;
 use thetustrat::apk::{self, KeystoreRef, Via};
 use thetustrat::config::{Config, RunContext};
 use thetustrat::cpp::{self, BuildSpec, EncoderKind, Target};
@@ -16,113 +17,115 @@ use thetustrat::post::{self, PostOptions, PostScript};
 use thetustrat::pump;
 use thetustrat::spec::{Encoder, Lhost, PayloadSpec, RouteId};
 use thetustrat::verify::ArtifactKind;
-use serde_json::json;
 
 use crate::cli::{Outcome, Run};
 
 #[derive(Args)]
 pub(crate) struct PayloadArgs {
     /// Closed route table: payload, arch, format and verification kind
-    route: RouteId,
+    pub(crate) route: RouteId,
     /// Listener address: IP or RFC 1123 hostname
     #[arg(long)]
-    lhost: Lhost,
+    pub(crate) lhost: Lhost,
     /// Listener port (1..=65535)
     #[arg(long)]
-    lport: u16,
+    pub(crate) lport: u16,
     /// Single msfvenom encoder (no pipelines)
     #[arg(long)]
-    encoder: Option<Encoder>,
+    pub(crate) encoder: Option<Encoder>,
     /// Output file name inside the output directory (never a path)
     #[arg(long)]
-    out: Option<String>,
+    pub(crate) out: Option<String>,
     /// Directory where verified artifacts are published
     #[arg(long)]
-    output_dir: Option<PathBuf>,
+    pub(crate) output_dir: Option<PathBuf>,
     /// Override the msfvenom timeout in seconds
     #[arg(long)]
-    timeout: Option<u64>,
+    pub(crate) timeout: Option<u64>,
     /// Print the exact argv without running anything
     #[arg(long)]
-    dry_run: bool,
+    pub(crate) dry_run: bool,
 }
 
 #[derive(Args)]
 pub(crate) struct ListenArgs {
     /// Route whose payload the handler catches
-    route: RouteId,
+    pub(crate) route: RouteId,
     /// Listener address: IP or RFC 1123 hostname
     #[arg(long)]
-    lhost: Lhost,
+    pub(crate) lhost: Lhost,
     /// Listener port (1..=65535)
     #[arg(long)]
-    lport: u16,
+    pub(crate) lport: u16,
     /// File name inside <output_dir>/listeners (never a path); defaults to <route>_<lport>
     #[arg(long)]
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     /// Stop the handler after the first session
     #[arg(long)]
-    exit_on_session: bool,
+    pub(crate) exit_on_session: bool,
     /// Run `msfconsole -q -r <rc>` after writing it
     #[arg(long)]
-    launch: bool,
+    pub(crate) launch: bool,
     /// Directory where the .rc is written
     #[arg(long)]
-    output_dir: Option<PathBuf>,
+    pub(crate) output_dir: Option<PathBuf>,
     /// Override the msfconsole timeout in seconds
     #[arg(long)]
-    timeout: Option<u64>,
+    pub(crate) timeout: Option<u64>,
     /// Print the rendered .rc without writing or launching anything
     #[arg(long)]
-    dry_run: bool,
+    pub(crate) dry_run: bool,
     /// Post script to run automatically on every new session (written next to the handler)
     #[arg(long)]
-    autorun: Option<PostScript>,
+    pub(crate) autorun: Option<PostScript>,
+    /// Domain controller IP when the autorun script is privesc-windows
+    #[arg(long)]
+    pub(crate) rhosts: Option<IpAddr>,
 }
 
 #[derive(Args)]
 pub(crate) struct PostArgs {
     /// Script from the closed catalog (`--json` on `post` lists it with requirements)
-    script: PostScript,
+    pub(crate) script: PostScript,
     /// Session id; defaults to the current session (-1)
     #[arg(long)]
-    session: Option<u32>,
+    pub(crate) session: Option<u32>,
     /// Listener address for scripts that start a payload (persistence, kernel LPE)
     #[arg(long)]
-    lhost: Option<Lhost>,
+    pub(crate) lhost: Option<Lhost>,
     /// Listener port for scripts that start a payload
     #[arg(long)]
-    lport: Option<u16>,
+    pub(crate) lport: Option<u16>,
     /// Domain controller IP (privesc-windows)
     #[arg(long)]
-    rhosts: Option<IpAddr>,
+    pub(crate) rhosts: Option<IpAddr>,
     /// File name inside <output_dir>/post (never a path)
     #[arg(long)]
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     /// Directory where the .rc is written
     #[arg(long)]
-    output_dir: Option<PathBuf>,
+    pub(crate) output_dir: Option<PathBuf>,
     /// Print the rendered .rc without writing it
     #[arg(long)]
-    dry_run: bool,
+    pub(crate) dry_run: bool,
 }
 
 #[derive(Args)]
 pub(crate) struct PumpArgs {
     /// File to grow (left untouched)
-    input: PathBuf,
+    pub(crate) input: PathBuf,
     /// Exact size of the output in bytes
     #[arg(long)]
-    target: u64,
+    pub(crate) target: u64,
     /// Output file; defaults to <input dir>/<stem>.pumped.<ext>
     #[arg(long)]
-    out: Option<PathBuf>,
+    pub(crate) out: Option<PathBuf>,
     /// Hard cap for the target size in bytes
     #[arg(long, default_value_t = pump::DEFAULT_MAX_BYTES)]
-    max: u64,
+    pub(crate) max: u64,
     /// Print the planned output without writing it
     #[arg(long)]
-    dry_run: bool,
+    pub(crate) dry_run: bool,
 }
 
 #[derive(Args)]
@@ -135,56 +138,56 @@ pub(crate) struct VerifyArgs {
 pub(crate) struct BuildArgs {
     /// windows-x64-gnu | windows-x86-gnu (cross from macOS/Linux) | windows-x64-msvc (Windows host only)
     #[arg(long)]
-    target: Target,
+    pub(crate) target: Target,
     /// Raw input file the template consumes
     #[arg(long)]
-    shellcode: PathBuf,
+    pub(crate) shellcode: PathBuf,
     /// In-process encoder applied before compiling (x86 only)
     #[arg(long)]
-    encoder: Option<EncoderKind>,
+    pub(crate) encoder: Option<EncoderKind>,
     /// Output file name inside the output directory (never a path)
     #[arg(long)]
-    out: Option<String>,
+    pub(crate) out: Option<String>,
     /// Directory where verified artifacts are published
     #[arg(long)]
-    output_dir: Option<PathBuf>,
+    pub(crate) output_dir: Option<PathBuf>,
     /// Override the compiler timeout in seconds
     #[arg(long)]
-    timeout: Option<u64>,
+    pub(crate) timeout: Option<u64>,
     /// Print the exact argv without compiling anything
     #[arg(long)]
-    dry_run: bool,
+    pub(crate) dry_run: bool,
 }
 
 #[derive(Args)]
 pub(crate) struct ApkArgs {
     /// Listener address: IP or RFC 1123 hostname
     #[arg(long)]
-    lhost: Lhost,
+    pub(crate) lhost: Lhost,
     /// Listener port (1..=65535)
     #[arg(long)]
-    lport: u16,
+    pub(crate) lport: u16,
     /// Carrier build route
     #[arg(long, value_enum, default_value_t = Via::Flutter)]
-    via: Via,
+    pub(crate) via: Via,
     /// Release keystore (kept outside the repo, 0600)
     #[arg(long)]
-    keystore: PathBuf,
+    pub(crate) keystore: PathBuf,
     /// Alias of the release key inside the keystore
     #[arg(long)]
-    ks_alias: String,
+    pub(crate) ks_alias: String,
     /// Environment variable that holds the keystore password (never a command-line value)
     #[arg(long, default_value = "THETUSTRAT_KEYSTORE_PASS")]
-    store_pass_env: String,
+    pub(crate) store_pass_env: String,
     /// Environment variable that holds the key password (defaults to the store password)
     #[arg(long)]
-    key_pass_env: Option<String>,
+    pub(crate) key_pass_env: Option<String>,
     /// Output file name inside the output directory (never a path)
     #[arg(long)]
-    out: Option<String>,
+    pub(crate) out: Option<String>,
     /// Directory where verified artifacts are published
     #[arg(long)]
-    output_dir: Option<PathBuf>,
+    pub(crate) output_dir: Option<PathBuf>,
 }
 
 pub(crate) fn context(
@@ -282,7 +285,7 @@ pub(crate) async fn listen(args: &ListenArgs, home: &Path) -> Result<Outcome, Fa
         session: None,
         lhost: Some(args.lhost.clone()),
         lport: Some(args.lport),
-        rhosts: None,
+        rhosts: args.rhosts,
     };
     if args.dry_run {
         let rc = match args.autorun {

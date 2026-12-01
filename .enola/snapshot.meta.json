@@ -1,0 +1,551 @@
+{
+  "repo_path": "/Users/fer/Desktop/secu/thetustrat",
+  "repo_label": "thetustrat",
+  "generated_at": "2026-12-01T18:44:18Z",
+  "duration": "482.4425ms",
+  "extractors": [
+    "cpp",
+    "manifests",
+    "mdintent",
+    "kotlin",
+    "rust",
+    "dart"
+  ],
+  "explainers": [
+    "cycles",
+    "layers",
+    "crossrepo",
+    "coverage",
+    "unused-routes",
+    "domain",
+    "query-loops",
+    "dead-methods",
+    "entry-points",
+    "messaging-coverage",
+    "god-class",
+    "hotspots",
+    "dependency-depth",
+    "exported-surface",
+    "complexity-outliers",
+    "intent",
+    "constraints",
+    "vendored-candidates",
+    "import-closure",
+    "package-metrics",
+    "dead-code",
+    "performance"
+  ],
+  "renderers": [
+    "llm_context",
+    "flows"
+  ],
+  "file_hashes": [
+    {
+      "path": "src/menu.rs",
+      "hash": "69538e6a1ff35ea99761933f5f4d88a15d765328ce0ab301dacd30c3f8e39b1e",
+      "mod_time": "2026-12-01T18:43:56Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/app/build.gradle.kts",
+      "hash": "eb8d8ba56d7e29b3fe1292f07e932f16b4118ccef3648e4d7310e69770742987",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/settings.gradle.kts",
+      "hash": "fd28aa10f4f4f4d8adb544e83b8c7c80b27fb4425044f951f6a5434d01d0b8bb",
+      "mod_time": "2026-12-01T18:01:26Z"
+    },
+    {
+      "path": "tests/cpp.rs",
+      "hash": "4c9ddfa5a550ed724dd834bd9bd5b7e9940e7b2848e094dab58e6f60b7efa458",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "reviews/agy-seguridad.md",
+      "hash": "00d4cec7cddab6811bd8ad1797e7f9947b41c22f228f347221a1b596c57cfda7",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "reviews/codex-cpp.md",
+      "hash": "0f7008e32bbeac3f492faace5992881f3635eed67404962243ce6600ce8161f3",
+      "mod_time": "2026-12-01T17:25:04Z"
+    },
+    {
+      "path": "src/listener.rs",
+      "hash": "46ce08007e70de77bb4c29908f287dbaa45b85d9a2b2c5c3a63ea4c29008e3be",
+      "mod_time": "2026-12-01T18:20:35Z"
+    },
+    {
+      "path": "src/main.rs",
+      "hash": "bafb1f08010b3f1f2e8314e18d61df535adda670be1cd9ab1e64f2bde29bc91d",
+      "mod_time": "2026-12-01T18:43:33Z"
+    },
+    {
+      "path": "src/verify.rs",
+      "hash": "cbe816539944a6398dca55e972533798e023aaca432216169f0eee51f3a92719",
+      "mod_time": "2026-12-01T17:53:32Z"
+    },
+    {
+      "path": "advisor/answer.err",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mod_time": "2026-12-01T17:30:27Z"
+    },
+    {
+      "path": "advisor/answer.md",
+      "hash": "1d7ef15e679d48bdb6c757222ec1768b6a687f84564a279dc4fedd39090cfeb1",
+      "mod_time": "2026-12-01T17:31:01Z"
+    },
+    {
+      "path": "reviews/agy-gap-audit.md",
+      "hash": "a5bad45c0e50badbe2088aaf5cb9430801bd5e38369ed6ab7f9266f43124d33c",
+      "mod_time": "2026-12-01T18:39:00Z"
+    },
+    {
+      "path": "reviews/minimax-flutter-apk.md",
+      "hash": "31bf76b0cf145dabc95c704812d55979b276e9c914e9c2ab9c19889f9f7e6548",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/apk.rs",
+      "hash": "b90ad618586d4a0dd62df9eadc400e3b5e10c6d798a0249757334a501b2b9f76",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/lib.rs",
+      "hash": "bfd755cd120ed46e751c23f7137ec7703733dc727fc6cbe36c1bf8c634f16d46",
+      "mod_time": "2026-12-01T18:27:37Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/app/src/main/kotlin/carrier/MainActivity.kt",
+      "hash": "f340e52203fca513a1ab9144fabf9391d750fd8d4d2222846ae73cb4114b371f",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": ".mimocode/.cron-lock",
+      "hash": "e050b2e88309f671d4b6d941c4f92982e4213ae199a536c4a52d26ff5fb18fb5",
+      "mod_time": "2026-12-01T17:23:39Z"
+    },
+    {
+      "path": "reviews/codex-security-repo.md",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mod_time": "2026-12-01T18:42:15Z"
+    },
+    {
+      "path": "src/commands.rs",
+      "hash": "b4c69b5fc9023071d8297c21d5696966f71295501cc541313da24c4c5b1a49d7",
+      "mod_time": "2026-12-01T18:41:23Z"
+    },
+    {
+      "path": "src/doctor.rs",
+      "hash": "84160781dc1e03837fb485f8c042081c4afeb96b3140dfc75e860f53c356f162",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/flutter.rs",
+      "hash": "f3616a3e0a32905ba5174eda486329a4dac3dbb6c9d956c6a0e2ea5f9e13d904",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "advisor/relay.txt",
+      "hash": "f4e24f7a8ddce60c627c4c5087ef3b635c86a02b4ca5cd8fcc210e7506b4e76c",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "assets/banner.svg",
+      "hash": "bf9d8f5ce4d67384badf80c33536a1088e0f9b2300888b63c5e9be3526e4d4f6",
+      "mod_time": "2026-12-01T18:39:39Z"
+    },
+    {
+      "path": "reviews/comparativa-legacy.md",
+      "hash": "75ee2db9db48f36019b120408ebbc212b0282489320040dd1f484c3dc5c3f315",
+      "mod_time": "2026-12-01T18:42:54Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/app/src/main/AndroidManifest.xml",
+      "hash": "a5bc46e30e1aa74099da6cb0b805aef73bddbbe909bc44d14916dbbef8e60e19",
+      "mod_time": "2026-12-01T18:01:38Z"
+    },
+    {
+      "path": "tests/http.rs",
+      "hash": "38095af1ba26d3475890c9abfefd9ee77ae4f1e1c271b790ba0edd78c929d869",
+      "mod_time": "2026-12-01T18:43:36Z"
+    },
+    {
+      "path": "templates/flutter_carrier/analysis_options.yaml",
+      "hash": "55b238a655e97d742eace14de5c8d227f3cbeb3453744d469840047f14455108",
+      "mod_time": "2026-12-01T18:01:22Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/gradle.properties",
+      "hash": "0f82b18017fba6bb5ce3aa4b2d1a00c9382fc8aae7b1d9326e44b18abd66d80b",
+      "mod_time": "2026-12-01T18:01:30Z"
+    },
+    {
+      "path": "AUTHORS.md",
+      "hash": "7f4bc73d52f0377dc019dd0c9fda15fe8d2379ef62d92856c431b7f73b6e562f",
+      "mod_time": "2026-12-01T18:40:52Z"
+    },
+    {
+      "path": "reviews/codex-cpp.log",
+      "hash": "f3c26f04ed7e0a3711fe97044075e2663ae483b1466518741994d68d7a9dec5d",
+      "mod_time": "2026-12-01T17:25:04Z"
+    },
+    {
+      "path": "reviews/codex-security-repo.log",
+      "hash": "b8b858268e017e7a237fa623ca58570233b3ee5dd41dbe7d968fc877a79db593",
+      "mod_time": "2026-12-01T18:44:18Z"
+    },
+    {
+      "path": "reviews/grok-msfvenom-cli.md",
+      "hash": "bab228ef77ef60cb530f8877d941f7c426e45762eed5ed41f32f35d29e668352",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/cli.rs",
+      "hash": "37e695c0b029775f86e4c9d93f8caabbdeaaf2c6bcbf0aedea2dd9f9302298cc",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/cpp/msvc.rs",
+      "hash": "cb6eb1a3d77254ad63af8636abbd3b677277298ef1ba6d682b2ae70f713591bf",
+      "mod_time": "2026-12-01T18:10:47Z"
+    },
+    {
+      "path": "src/post.rs",
+      "hash": "6ce025eeab9b3b32855a4d05c5c88ac55b39de9e5b41698be77a47784f91620b",
+      "mod_time": "2026-12-01T18:27:03Z"
+    },
+    {
+      "path": "tests/common/mod.rs",
+      "hash": "eb22f67d697257a4963a96eeff651cc8f6fef1f45cf216c692bf9a41cba21b80",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "Cargo.lock",
+      "hash": "9e46e7ac2ac67deaac7723f2556ba09a027838b5d7339921558a12fb747afd52",
+      "mod_time": "2026-12-01T18:32:17Z"
+    },
+    {
+      "path": "reviews/mimo-cli.log",
+      "hash": "b92686a394eda4c16cffe6e4d3bf95f15c209ae062cf4d3c5b2912cbf9f2e472",
+      "mod_time": "2026-12-01T17:23:45Z"
+    },
+    {
+      "path": "src/chainxor.rs",
+      "hash": "86add19ab9fe41297e18c6580b014b1bc4d360c4024de75e0b8d73991461de65",
+      "mod_time": "2026-12-01T17:38:24Z"
+    },
+    {
+      "path": "src/cpp.rs",
+      "hash": "cbbe545d3a8edc03f4c428cac2004a76b925c59675e1ef526928e8ac38f3a2cb",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/mmx.rs",
+      "hash": "c55b2064743b50594d57ebe2a2c3aac3cb0d6a9c5b6ca350839503c0410c61d2",
+      "mod_time": "2026-12-01T17:30:09Z"
+    },
+    {
+      "path": "src/pump.rs",
+      "hash": "4ffa9cc2b9c32b68363d3f592c79bb2e8fdc83f6d1113b37fcf2ed357b416f3d",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "templates/cpp/mmx_decoder.cpp",
+      "hash": "6ff5c75c1dd868389bb11ef27fd5db3ef594d5ed5e2aa0b86bc9cbb2b7179de0",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/app/src/main/res/drawable/launch_background.xml",
+      "hash": "8a85c513125ef65c7f524eedb3dd6ad5304e70a507546b43e4c14ab2b8141114",
+      "mod_time": "2026-12-01T18:01:40Z"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "hash": "4f1c4efb91e7b9c3d3ad1397ff3b9647e9af820f6779a6a773bae50034cfe5be",
+      "mod_time": "2026-12-01T18:36:57Z"
+    },
+    {
+      "path": "PLAN.md",
+      "hash": "a5618ed9a9594d801574b7befc405a79518f1d05678372045ac1def5410f5f9a",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "advisor/relay2.txt",
+      "hash": "591ade3f11861d529bacd3fea7ea3dc0ee1a0b5399b27d9ffdf6ae8d92666055",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "reviews/agy-seguridad.log",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mod_time": "2026-12-01T17:22:53Z"
+    },
+    {
+      "path": "reviews/mimo-msfvenom-cli.out",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mod_time": "2026-12-01T17:23:38Z"
+    },
+    {
+      "path": "src/exec.rs",
+      "hash": "96b253c2b7fecc39f9cf11bb71d59921e2c42b625cfde07169ddbf0d5adb5813",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/tools.rs",
+      "hash": "bc606f71b2a1e7dc9ac6a9aa67b8282c851b38c90d3795e3a6324d60c8804b7c",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "templates/cpp/carrier.cpp",
+      "hash": "ccf9055fbadfd47f860f4ae302925d780cc1e6a90f05f7626c3179b5457b011f",
+      "mod_time": "2026-12-01T18:02:57Z"
+    },
+    {
+      "path": "lab/Dockerfile",
+      "hash": "1b9b9cf5de8dd9cf5f79dfa046c9792de2fb832436bee7d18f13ab33047e8bad",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/error.rs",
+      "hash": "a780783d6328199fa1967243c2ad6b74d39b355d85c6a82b520431dcb7169ecd",
+      "mod_time": "2026-12-01T17:53:58Z"
+    },
+    {
+      "path": "src/msfvenom.rs",
+      "hash": "c84e86725c6566bb1647e33350e3c453a565183a3187d26adbf9ace7d5580a34",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "templates/listener.rc.j2",
+      "hash": "1642115dcac6c9b835d4ddaba541555ff6998ac650713c4f559968d84477e75e",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "tests/flutter.rs",
+      "hash": "9483929835f2532bef9bb634c786acf7ad24207185db55c86ea462b6d6dd4627",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "tools.toml",
+      "hash": "9fc961eb035f2e0f7c1148fd3e64c89d9a7f505d7cbfab4d80fa45cf92fcd13f",
+      "mod_time": "2026-12-01T18:06:03Z"
+    },
+    {
+      "path": ".gitignore",
+      "hash": "66252b2ed82e6d31b2f14a6de532046af0933159cbc63e845b5706bc15c7ea39",
+      "mod_time": "2026-12-01T18:32:48Z"
+    },
+    {
+      "path": "README.md",
+      "hash": "a289c541638c212de18aad4ebcffac715354f628bba7bef7208d077d4f96f460",
+      "mod_time": "2026-12-01T18:40:52Z"
+    },
+    {
+      "path": "reviews/agy-gap-audit.log",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mod_time": "2026-12-01T18:36:57Z"
+    },
+    {
+      "path": "src/spec.rs",
+      "hash": "1d34b388d959f9ec4f06fa99ea1458562a16b53719127d45d16dbea7a869f6e4",
+      "mod_time": "2026-12-01T17:52:06Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/app/src/main/res/values/styles.xml",
+      "hash": "672628198be07b7f969268fd572d8aec82346415f0254bfdee40de3d345793fb",
+      "mod_time": "2026-12-01T18:01:38Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/build.gradle.kts",
+      "hash": "6a26dba2cb8dfba1e74f540b0d17a89d96c1301d3c3bfda14348bed257fddcba",
+      "mod_time": "2026-12-01T18:01:29Z"
+    },
+    {
+      "path": "templates/flutter_carrier/lib/main.dart",
+      "hash": "af4031e759f7d2b387778172a323b44ef73b69855ee95c1ed68bd9f271204c5a",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "tests/cli.rs",
+      "hash": "93ab72bc54fcde6426b4a3b7816fc5cb7b934a69925154f726157eec829ef7b4",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "lab/compose.yml",
+      "hash": "bfe842fc503cda191203efe618d4731ea864ee0fc9c944ffe02413fd90111de1",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "reviews/codex-menu.log",
+      "hash": "8568272cb390c2e495575d5ce9c4cd288b15f865d37f6fff26a295d2efd091ac",
+      "mod_time": "2026-12-01T18:44:16Z"
+    },
+    {
+      "path": "src/manifest.rs",
+      "hash": "04bc2e78462efc3bc4b4e7f98abc621fe37e0e2b3c5b0c5d348cb512a7de4878",
+      "mod_time": "2026-12-01T18:10:21Z"
+    },
+    {
+      "path": "tests/integration.rs",
+      "hash": "0b552aa9dc5764426aa0501cdfb22f8934c240aac6c166f42a40a25bcab6fdd5",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "tests/listener.rs",
+      "hash": "9110b283f47851572e78c2cb1cddb91b330bd1b6a45dbb8aa5048b23fc474a98",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/config.rs",
+      "hash": "d4cd249fc23949010f62d1226cb85c610fcbfa131fa5e100f5a0bbaf951913b3",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/http.rs",
+      "hash": "00f03a5789a76facfae4d406101a9e429583418d63505da6307468d5781ab53f",
+      "mod_time": "2026-12-01T18:43:36Z"
+    },
+    {
+      "path": "src/mcp.rs",
+      "hash": "f448eb12319cd4f941a5b1c29bff6480281cfd6e16c3f91a3067f70f9abedf7c",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/spec/tests.rs",
+      "hash": "5d2a391cf2d1c3851dcef7c61d1232a625834db0ff49d487af0c543e6bbba304",
+      "mod_time": "2026-12-01T17:52:43Z"
+    },
+    {
+      "path": "templates/flutter_carrier/android/gradle/wrapper/gradle-wrapper.properties",
+      "hash": "923c1393c10ac8563be1cac6f24633c0b8f0e50d8da9d89efac1504923f7e0f3",
+      "mod_time": "2026-12-01T18:01:32Z"
+    },
+    {
+      "path": "templates/flutter_carrier/pubspec.yaml",
+      "hash": "7ef99e59769a405e09e629fe8d85c454c692c28156842eea8589c5557212ae18",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "tests/mcp.rs",
+      "hash": "cf35cc9d15c3f1c9beb9b996e70db0e46c98ecdb766b0b650fdef3d2bb254628",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "reviews/grok-cli.log",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mod_time": "2026-12-01T17:24:40Z"
+    },
+    {
+      "path": ".mimocode/.gitignore",
+      "hash": "dbfd8d907f161a49210f67138898ab6b98f57947ec654e3d3d52aecf9fc180d7",
+      "mod_time": "2026-12-01T17:23:39Z"
+    },
+    {
+      "path": "Cargo.toml",
+      "hash": "d2027028bafb3d4c585ae308c6d9cdfc9733cf5014f86c1c1f5f679b3d070048",
+      "mod_time": "2026-12-01T18:41:23Z"
+    },
+    {
+      "path": "reviews/codex-menu.md",
+      "hash": "e9e2144a5b61fccbf0aac557678564368c611886ba59c7b462f2fe4288413dc0",
+      "mod_time": "2026-12-01T18:44:16Z"
+    },
+    {
+      "path": "reviews/encoders-estudio.md",
+      "hash": "d030fbdc812a8d91c241e1ff42c71f39ee7c8f1cc342c21a3fd4f28539940ef0",
+      "mod_time": "2026-12-01T17:38:42Z"
+    },
+    {
+      "path": "reviews/glm-arquitectura-mcp.md",
+      "hash": "a5019db961243956c1b8d96bdded8e1a9f5de5825839fb472365802d6362812d",
+      "mod_time": "2026-12-01T18:32:14Z"
+    },
+    {
+      "path": "src/cpp/pe.rs",
+      "hash": "3f31570a97fe84a0e26cbf9bf112855d481f4ff3e42fe346ce2844eb446ca4dd",
+      "mod_time": "2026-12-01T18:09:25Z"
+    }
+  ],
+  "fact_count": 1081,
+  "insight_count": 50,
+  "enola_version": "0.4.30",
+  "snapshot_id": "sha256:381b13326985365bc00edd2393c018c2fc417c498b8e7dc072fafc84e2dca63d",
+  "git": {
+    "ref": "main",
+    "commit": "57d6a58dff147be648ba59de7cea6cb9d48310ed",
+    "dirty": true,
+    "remote": "github.com/liusc45/thetustrat"
+  },
+  "config_hash": "sha256:3adc688a0f1dadd7c001cfc90ef05ce328f08b9a61c74a15e5f9839f222d0f08",
+  "extractor_version": "v351",
+  "files_seen": 85,
+  "files_parsed": 54,
+  "source_bytes": 386428,
+  "dirs_skipped": 2,
+  "skipped_sample": [
+    ".git/ (glob: **/.git/**)",
+    "target/ (glob: **/target/**)"
+  ],
+  "ignore_glob_hash": "sha256:9ee2ed929411f65a0acebb88a0e8d236226c27d8061975f304e3b1ff2841c318",
+  "heuristic_insights": 48,
+  "coverage": {
+    "services_total": 0,
+    "coverage_gaps": 0,
+    "unresolved_edges": 0,
+    "extractors_reporting": 1,
+    "extraction_unresolved": 139
+  },
+  "census": {
+    "files_walked": 85,
+    "parsed": 54,
+    "excluded_by_ignore": 0,
+    "excluded_by_kind": 28,
+    "excluded_kinds": {
+      "(no extension)": 1,
+      ".cron-lock": 1,
+      ".err": 1,
+      ".gitignore": 2,
+      ".j2": 1,
+      ".kts": 3,
+      ".log": 7,
+      ".out": 1,
+      ".properties": 2,
+      ".svg": 1,
+      ".toml": 1,
+      ".txt": 2,
+      ".xml": 3,
+      ".yaml": 1,
+      ".yml": 1
+    },
+    "skipped_with_cause": 3,
+    "top_skip_causes": [
+      {
+        "cause": "claimed by dart, manifests, no facts emitted",
+        "count": 1
+      },
+      {
+        "cause": "claimed by manifests, no facts emitted",
+        "count": 1
+      },
+      {
+        "cause": "claimed by rust, no facts emitted",
+        "count": 1
+      }
+    ]
+  },
+  "output_hashes": {
+    "facts.jsonl": "sha256:6cce0e50f641e40915d38476b796172811a4286a0d44fb7324df6fdbd76ac6d9",
+    "flows.json": "sha256:4503f52fe23244895de726381e293be5913c1113474a54a6dd3d2fd4c0354379",
+    "insights.json": "sha256:dd1c7c4c81676c1ef9e389141845532ec991037086e7c069cad2f11c2fc53231",
+    "llm_context.md": "sha256:8aab9ff21194cf3798864673259ca0d98d818fcc0c2894b78c01e783678e4613"
+  },
+  "unseen": {
+    "files_excluded_by_ignore": 0,
+    "dirs_excluded_by_ignore": 2,
+    "outside_graph": {
+      "imports": 241
+    },
+    "dead_exemptions": 0,
+    "dynamic_feature_classes": 0
+  }
+}

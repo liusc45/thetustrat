@@ -2,6 +2,7 @@
 
 mod cli;
 mod commands;
+mod menu;
 
 use std::process::ExitCode;
 
@@ -30,7 +31,7 @@ struct Cli {
     json: bool,
 
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -74,9 +75,9 @@ enum Command {
     },
 }
 
-async fn run(cli: &Cli) -> Result<Outcome, FatratError> {
+async fn run(command: &Command) -> Result<Outcome, FatratError> {
     let home = config::thetustrat_home()?;
-    match &cli.command {
+    match command {
         Command::Config => Ok(Outcome::Config(Config::load(&home)?)),
         Command::Verify(args) => Ok(Outcome::Verify(cli::inspect(&args.file)?)),
         Command::Doctor { fix, dry_run, tool } => {
@@ -122,7 +123,16 @@ async fn main() -> ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
         )
         .init();
-    match run(&cli).await {
+    let Some(command) = &cli.command else {
+        return match menu::run().await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                cli::print_error(&err.into(), cli.json);
+                ExitCode::FAILURE
+            }
+        };
+    };
+    match run(command).await {
         Ok(outcome) => {
             let code = outcome.exit_code();
             #[cfg(feature = "mcp")]

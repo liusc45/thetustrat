@@ -1,8 +1,10 @@
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use tempfile::{Builder, TempPath};
 
 use crate::apk;
 use crate::config::RunContext;
@@ -10,7 +12,7 @@ use crate::doctor::{self, ToolReport};
 use crate::error::FatratError;
 use crate::exec;
 use crate::msfvenom::Artifact;
-use crate::tools::{self, Tool, Version};
+use crate::tools::{self, Tool};
 use crate::verify::{self, ArtifactKind};
 
 pub use crate::apk::{CarrierSpec, KeystoreRef};
@@ -82,12 +84,26 @@ pub fn sdk_root(ctx: &RunContext) -> PathBuf {
         .unwrap_or_else(|| ctx.thetustrat_home.join(ANDROID_SDK_DIR))
 }
 
+#[derive(Debug)]
+pub struct GeneratedProject {
+    path: PathBuf,
+    _key_properties: TempPath,
+}
+
+impl Deref for GeneratedProject {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
 pub fn generate_project(
     ctx: &RunContext,
     spec: &CarrierSpec,
     payload_jar: &Path,
     out_dir: &Path,
-) -> Result<PathBuf, FatratError> {
+) -> Result<GeneratedProject, FatratError> {
     spec.validate()?;
     let project = out_dir.join(&spec.project_name);
     let kotlin_path = spec.kotlin_path();
@@ -106,21 +122,23 @@ pub fn generate_project(
         std::fs::write(&target, render(body, &vars))?;
     }
     patch_signing(&project)?;
-    write_key_properties(&project, &spec.keystore)?;
     write_local_properties(&project, ctx)?;
     embed_payload(&project, payload_jar)?;
-    Ok(project)
+    let properties = write_key_properties(&project, &spec.keystore)?;
+    Ok(GeneratedProject {
+        path: project,
+        _key_properties: properties,
+    })
 }
 
 pub async fn build_apk(ctx: &RunContext, project_dir: &Path) -> Result<PathBuf, FatratError> {
     let tool = tools::find("flutter")?;
     let bin = tool.resolve(ctx)?;
-    let wrapper = shell_wrapper(ctx, "flutter", &bin, &[], Some(project_dir))?;
     let args: Vec<OsString> = ["build", "apk", "--release", "--split-per-abi"]
         .iter()
         .map(OsString::from)
         .collect();
-    exec::run(ctx, &wrapper, &args).await?.checked()?;
+    run_wrapped(ctx, tool, &bin, &[], Some(project_dir), &args).await?;
     let apk = project_dir
         .join("build/app/outputs/flutter-apk")
         .join(APK_NAME);
@@ -179,7 +197,7 @@ fn patch_signing(project: &Path) -> Result<(), FatratError> {
     Ok(())
 }
 
-fn write_key_properties(project: &Path, keystore: &KeystoreRef) -> Result<(), FatratError> {
+fn write_key_properties(project: &Path, keystore: &KeystoreRef) -> Result<TempPath, FatratError> {
     let body = format!(
         "storeFile={}\nstorePassword={}\nkeyAlias={}\nkeyPassword={}\n",
         properties_escape(&keystore.path.display().to_string()),
@@ -187,9 +205,12 @@ fn write_key_properties(project: &Path, keystore: &KeystoreRef) -> Result<(), Fa
         keystore.alias,
         properties_escape(&keystore.key_pass),
     );
-    let path = project.join("android/key.properties");
-    std::fs::write(&path, body)?;
-    set_mode(&path, 0o600)
+    let mut file = Builder::new()
+        .prefix("key.properties")
+        .rand_bytes(0)
+        .tempfile_in(project.join("android"))?;
+    file.write_all(body.as_bytes())?;
+    Ok(file.into_temp_path())
 }
 
 fn write_local_properties(project: &Path, ctx: &RunContext) -> Result<(), FatratError> {
@@ -301,16 +322,19 @@ fn gradle_wrapper_pinned() -> bool {
 
 /// Wraps a tool in a `sh` script: the run environment is cleared, so the JDK, the
 /// secrets and the working directory have to be set by hand.
-pub(crate) fn shell_wrapper(
+pub(crate) async fn run_wrapped(
     ctx: &RunContext,
-    name: &str,
+    tool: &Tool,
     program: &Path,
     secrets: &[(&str, &str)],
     cwd: Option<&Path>,
-) -> Result<Tool, FatratError> {
+    args: &[OsString],
+) -> Result<exec::ExecOutput, FatratError> {
     let dir = ctx.tempdir.path().join("wrappers");
     std::fs::create_dir_all(&dir)?;
-    let mut script = String::from("#!/bin/sh\n");
+    let path = std::env::join_paths([dir.as_path(), &ctx.thetustrat_home.join("bin")])
+        .map_err(|e| FatratError::Tool(format!("PATH: {e}")))?;
+    let mut script = format!("export PATH={}\n", sh_quote(&path.to_string_lossy()));
     for (var, secret) in secrets {
         script.push_str(&format!("export {var}={}\n", sh_quote(secret)));
     }
@@ -328,21 +352,25 @@ pub(crate) fn shell_wrapper(
         "exec {} \"$@\"\n",
         sh_quote(&program.display().to_string())
     ));
-    let path = dir.join(format!("{name}.sh"));
-    std::fs::write(&path, script)?;
-    set_mode(&path, 0o700)?;
-    Ok(Tool {
-        name: name.to_owned(),
-        min_version: Version {
-            major: 0,
-            minor: 0,
-            patch: 0,
-        },
-        pinned_rel_path: path.to_string_lossy().into_owned(),
+    let mut file = Builder::new()
+        .prefix(&tool.name)
+        .suffix(".sh")
+        .tempfile_in(dir)?;
+    file.write_all(script.as_bytes())?;
+    let file = file.into_temp_path();
+    let mut argv = vec![file.as_os_str().to_owned()];
+    argv.extend_from_slice(args);
+    let shell = Tool {
+        pinned_rel_path: "/bin/sh".into(),
         system_paths: Vec::new(),
-        version_args: vec!["--version".into()],
-        normal_secs: 300,
-    })
+        ..tool.clone()
+    };
+    let mut output = exec::run(ctx, &shell, &argv).await?;
+    if !output.success && (!secrets.is_empty() || cwd.is_some()) {
+        // A signing tool or Gradle can echo its environment or key.properties on failure.
+        output.stderr.clear();
+    }
+    output.checked()
 }
 
 fn jdk_home(ctx: &RunContext) -> Option<PathBuf> {
@@ -389,11 +417,6 @@ fn publish(staged: &Path, final_path: &Path) -> Result<(), FatratError> {
 
 fn properties_escape(value: &str) -> String {
     value.replace('\\', "\\\\")
-}
-
-fn set_mode(path: &Path, mode: u32) -> Result<(), FatratError> {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
-    Ok(())
 }
 
 fn sh_quote(value: &str) -> String {

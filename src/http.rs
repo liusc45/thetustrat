@@ -6,7 +6,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     extract::State,
-    http::{header, HeaderMap, Request, StatusCode},
+    http::{header, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -18,6 +18,7 @@ use rmcp::transport::streamable_http_server::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 
 use crate::apk::{self, KeystoreRef, Via};
 use crate::config::{self, RunContext};
@@ -35,7 +36,9 @@ const DEFAULT_ADDR: &str = "127.0.0.1:8787";
 #[derive(Clone)]
 pub struct AppState {
     pub ctx: Arc<RunContext>,
-    pub token: Option<String>,
+    token: Option<String>,
+    allowed_hosts: Arc<[String]>,
+    pub build_slots: Arc<Semaphore>,
 }
 
 pub fn parse_addr(addr: Option<&str>) -> Result<SocketAddr, FatratError> {
@@ -60,14 +63,8 @@ pub async fn serve(addr: SocketAddr) -> Result<(), FatratError> {
             reason: "binding outside loopback requires THETUSTRAT_HTTP_TOKEN".into(),
         });
     }
-    let app = router(
-        AppState {
-            ctx: Arc::new(ctx),
-            token,
-        },
-        addr,
-    );
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    let app = router(AppState::new(ctx, token, listener.local_addr()?));
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
@@ -76,52 +73,100 @@ pub async fn serve(addr: SocketAddr) -> Result<(), FatratError> {
         .map_err(|e| FatratError::Tool(format!("http server: {e}")))
 }
 
-pub fn router(state: AppState, addr: SocketAddr) -> Router {
-    // Host allowlist is the DNS-rebinding guard of the Streamable HTTP transport.
-    let port = addr.port();
-    let allowed_hosts = if addr.ip().is_loopback() {
-        vec![
-            format!("127.0.0.1:{port}"),
-            format!("localhost:{port}"),
-            format!("[::1]:{port}"),
-        ]
-    } else {
-        vec![addr.to_string()]
-    };
-    // The config is `#[non_exhaustive]`, so it is built through Default and mutated field by field.
-    let mut mcp_config = StreamableHttpServerConfig::default();
-    mcp_config.allowed_hosts = allowed_hosts;
+impl AppState {
+    pub fn new(ctx: RunContext, token: Option<String>, addr: SocketAddr) -> Self {
+        let port = addr.port();
+        let allowed_hosts = if addr.ip().is_loopback() {
+            vec![
+                format!("127.0.0.1:{port}"),
+                format!("localhost:{port}"),
+                format!("[::1]:{port}"),
+            ]
+        } else {
+            vec![addr.to_string()]
+        };
+        Self {
+            ctx: Arc::new(ctx),
+            token,
+            allowed_hosts: allowed_hosts.into(),
+            build_slots: Arc::new(Semaphore::new(2)),
+        }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    let mcp_config = StreamableHttpServerConfig::default()
+        .with_allowed_hosts(state.allowed_hosts.iter().cloned());
     let mcp = StreamableHttpService::new(
         || Ok(FatratMcpServer::new()),
         Arc::new(LocalSessionManager::default()),
         mcp_config,
     );
     Router::new()
+        .route("/v1/payload", post(generate))
+        .route("/v1/apk", post(build_apk))
+        .route_layer(middleware::from_fn_with_state(state.clone(), limit_builds))
         .route("/health", get(health))
         .route("/v1/payloads", get(payloads))
         .route("/v1/doctor", get(doctor_route))
-        .route("/v1/payload", post(generate))
         .route("/v1/listener", post(create_listener))
         .route("/v1/post", post(post_script))
-        .route("/v1/apk", post(build_apk))
         .nest_service("/mcp", mcp)
         .layer(middleware::from_fn_with_state(state.clone(), gate))
         .with_state(state)
 }
 
-// Loopback-only binds are enforced in `serve`; the peer check here only matters with a token.
-async fn gate(
+async fn limit_builds(
     State(state): State<AppState>,
-    headers: HeaderMap,
     request: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
+    let Ok(_permit) = state.build_slots.try_acquire() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"code": "busy"})),
+        )
+            .into_response();
+    };
+    next.run(request).await
+}
+
+fn token_matches(given: &[u8], expected: &[u8]) -> bool {
+    given.len() == expected.len()
+        && given
+            .iter()
+            .zip(expected)
+            .fold(0u8, |diff, (a, b)| diff | std::hint::black_box(a ^ b))
+            == 0
+}
+
+async fn gate(
+    State(state): State<AppState>,
+    request: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let headers = request.headers();
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let authority = request.uri().authority();
+    let allowed = |host: &str| {
+        state
+            .allowed_hosts
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(host))
+    };
+    let host_ok = match hosts.next() {
+        Some(host) => host.to_str().is_ok_and(allowed),
+        None => authority.is_some(),
+    };
+    if !host_ok || hosts.next().is_some() || authority.is_some_and(|a| !allowed(a.as_str())) {
+        return StatusCode::MISDIRECTED_REQUEST.into_response();
+    }
     let authorized = match &state.token {
         Some(token) => headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
-            .is_some_and(|given| given == token),
+            .is_some_and(|given| token_matches(given.as_bytes(), token.as_bytes())),
         None => true,
     };
     if !authorized {

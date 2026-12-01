@@ -2,6 +2,11 @@
 name = "thetustrat"
 version = "0.1.0"
 edition = "2021"
+description = "Offensive tooling orchestrator in Rust: verified msfvenom payloads, Flutter APK carrier, reproducible C++ builds, post-exploitation scripts, MCP (stdio + Streamable HTTP) and JSON API on axum. Authorized lab use only."
+license = "GPL-3.0-only"
+repository = "https://github.com/liusc45/thetustrat"
+readme = "README.md"
+rust-version = "1.90"
 
 [lib]
 path = "src/lib.rs"
@@ -23,6 +28,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 nix = { version = "0.29", features = ["signal", "user"] }
 minijinja = { version = "3", default-features = false, features = ["macros"] }
+dialoguer = "0.12"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 rmcp = { version = "3.12", optional = true, default-features = false, features = ["server", "transport-io", "macros", "client", "transport-async-rw", "transport-streamable-http-server"] }
 schemars = { version = "1.2", optional = true }

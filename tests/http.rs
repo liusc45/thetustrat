@@ -2,8 +2,6 @@
 
 mod common;
 
-use std::sync::Arc;
-
 use axum::{
     body::Body,
     http::{header, Request, StatusCode},
@@ -17,14 +15,22 @@ use common::home;
 use thetustrat::config::{Config, RunContext};
 use thetustrat::http::{router, AppState};
 
-fn app(token: Option<&str>) -> (Router, common::Home) {
+fn state(token: Option<&str>) -> (AppState, common::Home) {
     let home = home();
     let ctx = RunContext::new(&home.path, &Config::load(&home.path).unwrap()).unwrap();
-    let state = AppState {
-        ctx: Arc::new(ctx),
-        token: token.map(str::to_owned),
-    };
-    (router(state, "127.0.0.1:8787".parse().unwrap()), home)
+    (
+        AppState::new(
+            ctx,
+            token.map(str::to_owned),
+            "127.0.0.1:8787".parse().unwrap(),
+        ),
+        home,
+    )
+}
+
+fn app(token: Option<&str>) -> (Router, common::Home) {
+    let (state, home) = state(token);
+    (router(state), home)
 }
 
 async fn call(app: Router, request: Request<Body>) -> (StatusCode, Value) {
@@ -36,11 +42,15 @@ async fn call(app: Router, request: Request<Body>) -> (StatusCode, Value) {
 }
 
 fn get(path: &str) -> Request<Body> {
-    Request::get(path).body(Body::empty()).unwrap()
+    Request::get(path)
+        .header(header::HOST, "localhost:8787")
+        .body(Body::empty())
+        .unwrap()
 }
 
 fn post(path: &str, value: Value) -> Request<Body> {
     Request::post(path)
+        .header(header::HOST, "localhost:8787")
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(value.to_string()))
         .unwrap()
@@ -63,6 +73,7 @@ async fn token_guards_every_route_when_configured() {
     assert_eq!(body["code"], "spec");
 
     let authorized = Request::get("/health")
+        .header(header::HOST, "localhost:8787")
         .header(header::AUTHORIZATION, "Bearer secret")
         .body(Body::empty())
         .unwrap();
@@ -163,4 +174,46 @@ async fn generate_runs_the_stub_and_returns_the_verified_artifact() {
         common::sha256(&std::fs::read(&blob).unwrap())
     );
     assert!(body["path"].as_str().unwrap().ends_with("shell.exe"));
+}
+
+#[tokio::test]
+async fn rejects_unlisted_hosts_before_authentication() {
+    let (app, _home) = app(Some("secret"));
+    for path in ["/health", "/v1/doctor", "/v1/payload", "/v1/apk", "/mcp"] {
+        for host in [None, Some("untrusted.example:8787"), Some("localhost:80")] {
+            let mut request = Request::post(path);
+            if let Some(host) = host {
+                request = request.header(header::HOST, host);
+            }
+            assert_eq!(
+                call(app.clone(), request.body(Body::empty()).unwrap())
+                    .await
+                    .0,
+                StatusCode::MISDIRECTED_REQUEST,
+                "{path} {host:?}"
+            );
+        }
+    }
+    for token in ["secreX", "Xecret", "short"] {
+        let mut request = get("/health");
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        assert_eq!(call(app.clone(), request).await.0, StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn exhausted_build_slots_return_busy_for_both_routes() {
+    let (state, _home) = state(None);
+    let slots = state.build_slots.clone();
+    let _permits = slots.try_acquire_many(2).unwrap();
+    let app = router(state);
+    for path in ["/v1/payload", "/v1/apk"] {
+        let (status, body) = call(app.clone(), post(path, json!({}))).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body, json!({"code": "busy"}));
+    }
+    assert_eq!(call(app, get("/health")).await.0, StatusCode::OK);
 }

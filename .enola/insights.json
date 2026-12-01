@@ -1,0 +1,1424 @@
+[
+  {
+    "title": "Cyclic dependency detected (2 modules)",
+    "source": "cycles",
+    "description": "The following modules form a dependency cycle: src -\u003e src/cpp -\u003e src. All of them compile into \"thetustrat\", so this is NOT a build-order problem — mutual references between namespaces or submodules inside one assembly/crate are legal and ordinary, and the build system forbids cycles between units anyway. Read it as a coupling signal: the cycle means these directories cannot be understood, moved or split apart independently.",
+    "confidence": 1,
+    "evidence": [
+      {
+        "fact": "src",
+        "detail": "module \"src\" is part of the cycle",
+        "fact_id": "9ae768211be979218fdb009707d72d40"
+      },
+      {
+        "fact": "src/cpp",
+        "detail": "module \"src/cpp\" is part of the cycle",
+        "fact_id": "f8c7c2903e2216908187c97e1fbfcdc8"
+      }
+    ],
+    "suggested_actions": [
+      "Treat as a coupling signal rather than a build defect",
+      "Extract the shared types the cycle turns on into their own module",
+      "Consider merging directories that cannot be separated anyway"
+    ]
+  },
+  {
+    "title": "Domain findings do not apply to this repository",
+    "source": "domain",
+    "description": "Three of this explainer's four findings read declarations only Rails writes — associations, controller#action handlers, and a model's table — and this repository declares none of them. That is not a clean result on those three; they were not asked. Outbound integrations, the fourth, is language-agnostic and did run.",
+    "confidence": 1,
+    "evidence": [
+      {
+        "detail": "examined: 0 associations, 0 controller handlers, 0 model tables"
+      }
+    ]
+  },
+  {
+    "title": "High fan-in symbol: src.spec_error (14 dependents)",
+    "source": "god-class",
+    "description": "\"src.spec_error\" is depended upon by 14 other symbols — well above the repo average. High fan-in concentrates change risk: edits here ripple across many call sites, and it often indicates a missing or overly broad abstraction.",
+    "confidence": 0.95,
+    "evidence": [
+      {
+        "file": "src/cpp.rs",
+        "symbol": "src.spec_error",
+        "detail": "14 symbols depend on this",
+        "line": 139,
+        "fact_id": "e4a92b0886e08844fbae1a932cde9913"
+      },
+      {
+        "symbol": "src.BuildSpec.validate",
+        "detail": "depends on src.spec_error",
+        "fact_id": "2a0e34e9bbd580582a023e30223e4e21"
+      },
+      {
+        "symbol": "src.FatratMcpServer.backdoor_apk_tool",
+        "detail": "depends on src.spec_error",
+        "fact_id": "0b63eb8df18449ab6f89d3d7900407de"
+      },
+      {
+        "symbol": "src.FatratMcpServer.create_listener_tool",
+        "detail": "depends on src.spec_error",
+        "fact_id": "b54e7f4de1d77e658bc208b000b749f0"
+      },
+      {
+        "symbol": "src.FatratMcpServer.generate_payload_tool",
+        "detail": "depends on src.spec_error",
+        "fact_id": "7ec2ba4c0b443d076dd7a56eec8d7a8c"
+      },
+      {
+        "symbol": "src.ListenerSpec.validate",
+        "detail": "depends on src.spec_error",
+        "fact_id": "933ab4ab57100b6ee5de2e57f7565925"
+      },
+      {
+        "symbol": "src.PayloadSpec.validate",
+        "detail": "depends on src.spec_error",
+        "fact_id": "42cc6726910d8d0a800a1e2c684a1aa8"
+      },
+      {
+        "symbol": "src.check_name",
+        "detail": "depends on src.spec_error",
+        "fact_id": "607f5ec917ad511f606a3eefa33b3c7c"
+      },
+      {
+        "symbol": "src.check_out_name",
+        "detail": "depends on src.spec_error"
+      }
+    ],
+    "suggested_actions": [
+      "Split the symbol along distinct responsibilities its callers use",
+      "Introduce narrower interfaces so callers depend only on what they need",
+      "Stabilize its public contract to limit churn for dependents"
+    ]
+  },
+  {
+    "title": "High fan-in symbol: src.redact (9 dependents)",
+    "source": "god-class",
+    "description": "\"src.redact\" is depended upon by 9 other symbols — well above the repo average. High fan-in concentrates change risk: edits here ripple across many call sites, and it often indicates a missing or overly broad abstraction.",
+    "confidence": 0.95,
+    "evidence": [
+      {
+        "file": "src/error.rs",
+        "symbol": "src.redact",
+        "detail": "9 symbols depend on this",
+        "line": 15,
+        "fact_id": "eaf8532658373f9b50e154cc1267a991"
+      },
+      {
+        "symbol": "src.ArtifactRecord.of",
+        "detail": "depends on src.redact",
+        "fact_id": "07e5737ab29df2ce1f2ef469aa191cd9"
+      },
+      {
+        "symbol": "src.FatratError.to_json",
+        "detail": "depends on src.redact",
+        "fact_id": "fb6e0103b9f67be9ce17fc6dc88540c6"
+      },
+      {
+        "symbol": "src.Manifest.write",
+        "detail": "depends on src.redact",
+        "fact_id": "01e6df2e79ffcc556f3bb4c30be66112"
+      },
+      {
+        "symbol": "src.Run.to_json",
+        "detail": "depends on src.redact",
+        "fact_id": "d6fecd605b517aa3334296c1e168446b"
+      },
+      {
+        "symbol": "src.build",
+        "detail": "depends on src.redact",
+        "fact_id": "60b0ca5e4a62b839365d01c146529e8f"
+      },
+      {
+        "symbol": "src.generate",
+        "detail": "depends on src.redact"
+      },
+      {
+        "symbol": "src.run_with_timeout",
+        "detail": "depends on src.redact",
+        "fact_id": "06e9fd7f2989c4ac7a3c9c07e8498f79"
+      },
+      {
+        "symbol": "src.sign_apk",
+        "detail": "depends on src.redact",
+        "fact_id": "caba171aaf4a8a0f272f395ca1487c25"
+      }
+    ],
+    "suggested_actions": [
+      "Split the symbol along distinct responsibilities its callers use",
+      "Introduce narrower interfaces so callers depend only on what they need",
+      "Stabilize its public contract to limit churn for dependents"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.redact (fan-in 9, fan-out 14)",
+    "source": "hotspots",
+    "description": "\"src.redact\" is a pinch point: 9 symbols call into it and it calls out to 14 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/error.rs",
+        "symbol": "src.redact",
+        "detail": "fan-in 9 × fan-out 14 = score 126",
+        "line": 15,
+        "fact_id": "eaf8532658373f9b50e154cc1267a991"
+      },
+      {
+        "symbol": "src.ArtifactRecord.of",
+        "detail": "calls into src.redact",
+        "fact_id": "07e5737ab29df2ce1f2ef469aa191cd9"
+      },
+      {
+        "symbol": "src.FatratError.to_json",
+        "detail": "calls into src.redact",
+        "fact_id": "fb6e0103b9f67be9ce17fc6dc88540c6"
+      },
+      {
+        "symbol": "src.Manifest.write",
+        "detail": "calls into src.redact",
+        "fact_id": "01e6df2e79ffcc556f3bb4c30be66112"
+      },
+      {
+        "symbol": "src.Run.to_json",
+        "detail": "calls into src.redact",
+        "fact_id": "d6fecd605b517aa3334296c1e168446b"
+      },
+      {
+        "symbol": "src.build",
+        "detail": "calls into src.redact",
+        "fact_id": "60b0ca5e4a62b839365d01c146529e8f"
+      },
+      {
+        "symbol": "SECRET_MARKERS",
+        "detail": "called by src.redact"
+      },
+      {
+        "symbol": "Some",
+        "detail": "called by src.redact"
+      },
+      {
+        "symbol": "chars",
+        "detail": "called by src.redact"
+      },
+      {
+        "symbol": "count",
+        "detail": "called by src.redact"
+      },
+      {
+        "symbol": "find",
+        "detail": "called by src.redact"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.render (fan-in 3, fan-out 19)",
+    "source": "hotspots",
+    "description": "\"src.render\" is a pinch point: 3 symbols call into it and it calls out to 19 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/cpp.rs",
+        "symbol": "src.render",
+        "detail": "fan-in 3 × fan-out 19 = score 57",
+        "line": 357,
+        "fact_id": "86888153bff5a00892a6fea38fc49d81"
+      },
+      {
+        "symbol": "src.build",
+        "detail": "calls into src.render",
+        "fact_id": "60b0ca5e4a62b839365d01c146529e8f"
+      },
+      {
+        "symbol": "src.generate_project",
+        "detail": "calls into src.render",
+        "fact_id": "2dc4e97814fb9f537eead229e6b28af7"
+      },
+      {
+        "symbol": "src.write_rc",
+        "detail": "calls into src.render"
+      },
+      {
+        "symbol": "Err",
+        "detail": "called by src.render"
+      },
+      {
+        "symbol": "FatratError",
+        "detail": "called by src.render"
+      },
+      {
+        "symbol": "Ok",
+        "detail": "called by src.render"
+      },
+      {
+        "symbol": "Spec",
+        "detail": "called by src.render"
+      },
+      {
+        "symbol": "Tool",
+        "detail": "called by src.render"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.spec_error (fan-in 14, fan-out 4)",
+    "source": "hotspots",
+    "description": "\"src.spec_error\" is a pinch point: 14 symbols call into it and it calls out to 4 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/cpp.rs",
+        "symbol": "src.spec_error",
+        "detail": "fan-in 14 × fan-out 4 = score 56",
+        "line": 139,
+        "fact_id": "e4a92b0886e08844fbae1a932cde9913"
+      },
+      {
+        "symbol": "src.BuildSpec.validate",
+        "detail": "calls into src.spec_error",
+        "fact_id": "2a0e34e9bbd580582a023e30223e4e21"
+      },
+      {
+        "symbol": "src.FatratMcpServer.backdoor_apk_tool",
+        "detail": "calls into src.spec_error",
+        "fact_id": "0b63eb8df18449ab6f89d3d7900407de"
+      },
+      {
+        "symbol": "src.FatratMcpServer.create_listener_tool",
+        "detail": "calls into src.spec_error",
+        "fact_id": "b54e7f4de1d77e658bc208b000b749f0"
+      },
+      {
+        "symbol": "src.FatratMcpServer.generate_payload_tool",
+        "detail": "calls into src.spec_error",
+        "fact_id": "7ec2ba4c0b443d076dd7a56eec8d7a8c"
+      },
+      {
+        "symbol": "src.ListenerSpec.validate",
+        "detail": "calls into src.spec_error",
+        "fact_id": "933ab4ab57100b6ee5de2e57f7565925"
+      },
+      {
+        "symbol": "FatratError",
+        "detail": "called by src.spec_error"
+      },
+      {
+        "symbol": "Spec",
+        "detail": "called by src.spec_error"
+      },
+      {
+        "symbol": "into",
+        "detail": "called by src.spec_error"
+      },
+      {
+        "symbol": "src",
+        "detail": "called by src.spec_error",
+        "fact_id": "9ae768211be979218fdb009707d72d40"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.flags (fan-in 5, fan-out 11)",
+    "source": "hotspots",
+    "description": "\"src.flags\" is a pinch point: 5 symbols call into it and it calls out to 11 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/apk.rs",
+        "symbol": "src.flags",
+        "detail": "fan-in 5 × fan-out 11 = score 55",
+        "line": 345,
+        "fact_id": "9ce47018d809ab725f88192559f15a1d"
+      },
+      {
+        "symbol": "src.check_alignment",
+        "detail": "calls into src.flags",
+        "fact_id": "4a64fafcd99fcb0b253f127227c987d4"
+      },
+      {
+        "symbol": "src.check_badging",
+        "detail": "calls into src.flags",
+        "fact_id": "5944220bdf05f8113826f92f7df08fdb"
+      },
+      {
+        "symbol": "src.check_signature",
+        "detail": "calls into src.flags",
+        "fact_id": "21168cdb61e3928e3bb1679997caa153"
+      },
+      {
+        "symbol": "src.keytool_digest",
+        "detail": "calls into src.flags",
+        "fact_id": "05eb50ece3a63e4e5342718fbf200d4c"
+      },
+      {
+        "symbol": "src.sign_apk",
+        "detail": "calls into src.flags",
+        "fact_id": "caba171aaf4a8a0f272f395ca1487c25"
+      },
+      {
+        "symbol": "OsString",
+        "detail": "called by src.flags"
+      },
+      {
+        "symbol": "Some",
+        "detail": "called by src.flags"
+      },
+      {
+        "symbol": "chain",
+        "detail": "called by src.flags"
+      },
+      {
+        "symbol": "collect",
+        "detail": "called by src.flags"
+      },
+      {
+        "symbol": "flat_map",
+        "detail": "called by src.flags"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.to_mcp_error (fan-in 4, fan-out 12)",
+    "source": "hotspots",
+    "description": "\"src.to_mcp_error\" is a pinch point: 4 symbols call into it and it calls out to 12 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.to_mcp_error",
+        "detail": "fan-in 4 × fan-out 12 = score 48",
+        "line": 61,
+        "fact_id": "918007adcb94b695bdc6196cace27e2c"
+      },
+      {
+        "symbol": "src.FatratMcpServer.backdoor_apk_tool",
+        "detail": "calls into src.to_mcp_error",
+        "fact_id": "0b63eb8df18449ab6f89d3d7900407de"
+      },
+      {
+        "symbol": "src.FatratMcpServer.create_listener_tool",
+        "detail": "calls into src.to_mcp_error",
+        "fact_id": "b54e7f4de1d77e658bc208b000b749f0"
+      },
+      {
+        "symbol": "src.FatratMcpServer.doctor_tool",
+        "detail": "calls into src.to_mcp_error",
+        "fact_id": "542b2ba6d323f207008cc630989a214a"
+      },
+      {
+        "symbol": "src.FatratMcpServer.generate_payload_tool",
+        "detail": "calls into src.to_mcp_error",
+        "fact_id": "7ec2ba4c0b443d076dd7a56eec8d7a8c"
+      },
+      {
+        "symbol": "ErrorCode",
+        "detail": "called by src.to_mcp_error"
+      },
+      {
+        "symbol": "ErrorData",
+        "detail": "called by src.to_mcp_error"
+      },
+      {
+        "symbol": "INTERNAL_ERROR",
+        "detail": "called by src.to_mcp_error"
+      },
+      {
+        "symbol": "INTERNAL_ERROR",
+        "detail": "called by src.to_mcp_error"
+      },
+      {
+        "symbol": "Some",
+        "detail": "called by src.to_mcp_error"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.ok_json (fan-in 5, fan-out 9)",
+    "source": "hotspots",
+    "description": "\"src.ok_json\" is a pinch point: 5 symbols call into it and it calls out to 9 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.ok_json",
+        "detail": "fan-in 5 × fan-out 9 = score 45",
+        "line": 72,
+        "fact_id": "c69231d56f2250625671a40b159c0ea2"
+      },
+      {
+        "symbol": "src.FatratMcpServer.backdoor_apk_tool",
+        "detail": "calls into src.ok_json",
+        "fact_id": "0b63eb8df18449ab6f89d3d7900407de"
+      },
+      {
+        "symbol": "src.FatratMcpServer.create_listener_tool",
+        "detail": "calls into src.ok_json",
+        "fact_id": "b54e7f4de1d77e658bc208b000b749f0"
+      },
+      {
+        "symbol": "src.FatratMcpServer.doctor_tool",
+        "detail": "calls into src.ok_json",
+        "fact_id": "542b2ba6d323f207008cc630989a214a"
+      },
+      {
+        "symbol": "src.FatratMcpServer.generate_payload_tool",
+        "detail": "calls into src.ok_json",
+        "fact_id": "7ec2ba4c0b443d076dd7a56eec8d7a8c"
+      },
+      {
+        "symbol": "src.FatratMcpServer.list_payloads_tool",
+        "detail": "calls into src.ok_json",
+        "fact_id": "8f7cba4f7a5ff13831bc10e739322767"
+      },
+      {
+        "symbol": "CallToolResult",
+        "detail": "called by src.ok_json"
+      },
+      {
+        "symbol": "ContentBlock",
+        "detail": "called by src.ok_json"
+      },
+      {
+        "symbol": "Ok",
+        "detail": "called by src.ok_json"
+      },
+      {
+        "symbol": "src",
+        "detail": "called by src.ok_json",
+        "fact_id": "9ae768211be979218fdb009707d72d40"
+      },
+      {
+        "symbol": "src.text",
+        "detail": "called by src.ok_json"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.make_ctx (fan-in 4, fan-out 10)",
+    "source": "hotspots",
+    "description": "\"src.make_ctx\" is a pinch point: 4 symbols call into it and it calls out to 10 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.make_ctx",
+        "detail": "fan-in 4 × fan-out 10 = score 40",
+        "line": 44,
+        "fact_id": "9b70d9f8f7cb19ce8a1643b9a1dab2eb"
+      },
+      {
+        "symbol": "src.FatratMcpServer.backdoor_apk_tool",
+        "detail": "calls into src.make_ctx",
+        "fact_id": "0b63eb8df18449ab6f89d3d7900407de"
+      },
+      {
+        "symbol": "src.FatratMcpServer.create_listener_tool",
+        "detail": "calls into src.make_ctx",
+        "fact_id": "b54e7f4de1d77e658bc208b000b749f0"
+      },
+      {
+        "symbol": "src.FatratMcpServer.doctor_tool",
+        "detail": "calls into src.make_ctx",
+        "fact_id": "542b2ba6d323f207008cc630989a214a"
+      },
+      {
+        "symbol": "src.FatratMcpServer.generate_payload_tool",
+        "detail": "calls into src.make_ctx",
+        "fact_id": "7ec2ba4c0b443d076dd7a56eec8d7a8c"
+      },
+      {
+        "symbol": "Config",
+        "detail": "called by src.make_ctx"
+      },
+      {
+        "symbol": "PathBuf",
+        "detail": "called by src.make_ctx"
+      },
+      {
+        "symbol": "RunContext",
+        "detail": "called by src.make_ctx"
+      },
+      {
+        "symbol": "Some",
+        "detail": "called by src.make_ctx"
+      },
+      {
+        "symbol": "from",
+        "detail": "called by src.make_ctx"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: src.publish (fan-in 3, fan-out 13)",
+    "source": "hotspots",
+    "description": "\"src.publish\" is a pinch point: 3 symbols call into it and it calls out to 13 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/cpp.rs",
+        "symbol": "src.publish",
+        "detail": "fan-in 3 × fan-out 13 = score 39",
+        "line": 292,
+        "fact_id": "7347e99554d15cd560f829989fe97a44"
+      },
+      {
+        "symbol": "src.build",
+        "detail": "calls into src.publish",
+        "fact_id": "60b0ca5e4a62b839365d01c146529e8f"
+      },
+      {
+        "symbol": "src.generate",
+        "detail": "calls into src.publish"
+      },
+      {
+        "symbol": "src.sign_and_verify",
+        "detail": "calls into src.publish",
+        "fact_id": "22ab0f425aaec03f3b77fc74326f4dd6"
+      },
+      {
+        "symbol": "CrossesDevices",
+        "detail": "called by src.publish"
+      },
+      {
+        "symbol": "Err",
+        "detail": "called by src.publish"
+      },
+      {
+        "symbol": "ErrorKind",
+        "detail": "called by src.publish"
+      },
+      {
+        "symbol": "Ok",
+        "detail": "called by src.publish"
+      },
+      {
+        "symbol": "copy",
+        "detail": "called by src.publish"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.PostScript.lines (23)",
+    "source": "complexity-outliers",
+    "description": "\"src.PostScript.lines\" has a cyclomatic complexity of 23 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/post.rs",
+        "symbol": "src.PostScript.lines",
+        "detail": "cyclomatic complexity 23 at line 158",
+        "line": 158,
+        "fact_id": "bcbdb53cbee81a2567335bbab6bff285"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.run (22)",
+    "source": "complexity-outliers",
+    "description": "\"src.run\" has a cyclomatic complexity of 22 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/main.rs",
+        "symbol": "src.run",
+        "detail": "cyclomatic complexity 22 at line 78",
+        "line": 78,
+        "fact_id": "e1983a1640a88f61dc435ca4dc60cf72"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.build (18)",
+    "source": "complexity-outliers",
+    "description": "\"src.build\" has a cyclomatic complexity of 18 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/cpp.rs",
+        "symbol": "src.build",
+        "detail": "cyclomatic complexity 18 at line 210",
+        "line": 210,
+        "fact_id": "60b0ca5e4a62b839365d01c146529e8f"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.FatratMcpServer.backdoor_apk_tool (16)",
+    "source": "complexity-outliers",
+    "description": "\"src.FatratMcpServer.backdoor_apk_tool\" has a cyclomatic complexity of 16 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.FatratMcpServer.backdoor_apk_tool",
+        "detail": "cyclomatic complexity 16 at line 274",
+        "line": 274,
+        "fact_id": "0b63eb8df18449ab6f89d3d7900407de"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.Encoder.msf_name (14)",
+    "source": "complexity-outliers",
+    "description": "\"src.Encoder.msf_name\" has a cyclomatic complexity of 14 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/spec.rs",
+        "symbol": "src.Encoder.msf_name",
+        "detail": "cyclomatic complexity 14 at line 242",
+        "line": 242,
+        "fact_id": "c54ac907587c1d064624e5f25d148562"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.PostScript.name (14)",
+    "source": "complexity-outliers",
+    "description": "\"src.PostScript.name\" has a cyclomatic complexity of 14 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/post.rs",
+        "symbol": "src.PostScript.name",
+        "detail": "cyclomatic complexity 14 at line 114",
+        "line": 114,
+        "fact_id": "6dcc5050015186be7c11c0ad2288c82d"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.interact (14)",
+    "source": "complexity-outliers",
+    "description": "\"src.interact\" has a cyclomatic complexity of 14 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/menu.rs",
+        "symbol": "src.interact",
+        "detail": "cyclomatic complexity 14 at line 45",
+        "line": 45,
+        "fact_id": "41c9157068f7bef38598ef158a7be83f"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.zip_stored (14)",
+    "source": "complexity-outliers",
+    "description": "\"src.zip_stored\" has a cyclomatic complexity of 14 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/apk.rs",
+        "symbol": "src.zip_stored",
+        "detail": "cyclomatic complexity 14 at line 367",
+        "line": 367,
+        "fact_id": "22e4240e09d12fe246faf6373c90fe8a"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.check_signature (13)",
+    "source": "complexity-outliers",
+    "description": "\"src.check_signature\" has a cyclomatic complexity of 13 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/apk.rs",
+        "symbol": "src.check_signature",
+        "detail": "cyclomatic complexity 13 at line 159",
+        "line": 159,
+        "fact_id": "21168cdb61e3928e3bb1679997caa153"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.RouteId.name (12)",
+    "source": "complexity-outliers",
+    "description": "\"src.RouteId.name\" has a cyclomatic complexity of 12 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/spec.rs",
+        "symbol": "src.RouteId.name",
+        "detail": "cyclomatic complexity 12 at line 143",
+        "line": 143,
+        "fact_id": "390c6bd6832fe761175d74d1344f640d"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: src.RouteId.table (12)",
+    "source": "complexity-outliers",
+    "description": "\"src.RouteId.table\" has a cyclomatic complexity of 12 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "src/spec.rs",
+        "symbol": "src.RouteId.table",
+        "detail": "cyclomatic complexity 12 at line 52",
+        "line": 52,
+        "fact_id": "ce6c0bdc99339c9c55b4d20dfa6e8dd5"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "Dead code candidate: function src.doctor",
+    "source": "dead-code",
+    "description": "function \"src.doctor\" is unreferenced — nothing in the snapshot graph references it (high confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "src/flutter.rs",
+        "symbol": "src.doctor",
+        "detail": "function · unreferenced · src/flutter.rs:230",
+        "line": 230,
+        "fact_id": "c717266957550b1011ea417dc3d85167"
+      },
+      {
+        "symbol": "src.doctor",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "c717266957550b1011ea417dc3d85167"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: function src.launch",
+    "source": "dead-code",
+    "description": "function \"src.launch\" is unreferenced — nothing in the snapshot graph references it (high confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "src/listener.rs",
+        "symbol": "src.launch",
+        "detail": "function · unreferenced · src/listener.rs:193",
+        "line": 193,
+        "fact_id": "279d03144019150d49e937680f0c2514"
+      },
+      {
+        "symbol": "src.launch",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "279d03144019150d49e937680f0c2514"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: function src.render_rc_with_autorun",
+    "source": "dead-code",
+    "description": "function \"src.render_rc_with_autorun\" is unreferenced — nothing in the snapshot graph references it (high confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "src/listener.rs",
+        "symbol": "src.render_rc_with_autorun",
+        "detail": "function · unreferenced · src/listener.rs:125",
+        "line": 125,
+        "fact_id": "9385cef4db7acc02d4c9c4555adcc995"
+      },
+      {
+        "symbol": "src.render_rc_with_autorun",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "9385cef4db7acc02d4c9c4555adcc995"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.BackdoorApkParams",
+    "source": "dead-code",
+    "description": "struct \"src.BackdoorApkParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.BackdoorApkParams",
+        "detail": "struct · isolated · src/mcp.rs:128",
+        "line": 128,
+        "fact_id": "4de865a1c3287329a39e2282d36e1228"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.CreateListenerParams",
+    "source": "dead-code",
+    "description": "struct \"src.CreateListenerParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.CreateListenerParams",
+        "detail": "struct · isolated · src/mcp.rs:119",
+        "line": 119,
+        "fact_id": "86ca24dc812dc06fcbba07ca6876a1b4"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.DoctorParams",
+    "source": "dead-code",
+    "description": "struct \"src.DoctorParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.DoctorParams",
+        "detail": "struct · isolated · src/mcp.rs:99",
+        "line": 99,
+        "fact_id": "bfd3de505441a57eecf0e54eca3d8509"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.Download",
+    "source": "dead-code",
+    "description": "struct \"src.Download\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/doctor.rs",
+        "symbol": "src.Download",
+        "detail": "struct · isolated · src/doctor.rs:202",
+        "line": 202,
+        "fact_id": "06685b6bb2ca749a3d6b3675d23f36ae"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.FileConfig",
+    "source": "dead-code",
+    "description": "struct \"src.FileConfig\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/config.rs",
+        "symbol": "src.FileConfig",
+        "detail": "struct · isolated · src/config.rs:22",
+        "line": 22,
+        "fact_id": "208f079661cb09b0f6b57ee634e921a6"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.GenerateParams",
+    "source": "dead-code",
+    "description": "struct \"src.GenerateParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/http.rs",
+        "symbol": "src.GenerateParams",
+        "detail": "struct · isolated · src/http.rs:221",
+        "line": 221,
+        "fact_id": "9cb8955fd331aa63433a906e11f677a3"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.GeneratePayloadParams",
+    "source": "dead-code",
+    "description": "struct \"src.GeneratePayloadParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.GeneratePayloadParams",
+        "detail": "struct · isolated · src/mcp.rs:109",
+        "line": 109,
+        "fact_id": "e3480c5097672a0419160ba94ff9f8b9"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.ListPayloadsParams",
+    "source": "dead-code",
+    "description": "struct \"src.ListPayloadsParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/mcp.rs",
+        "symbol": "src.ListPayloadsParams",
+        "detail": "struct · isolated · src/mcp.rs:105",
+        "line": 105,
+        "fact_id": "22adee26d195f3c483f55b26014aa4ac"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.ListenerParams",
+    "source": "dead-code",
+    "description": "struct \"src.ListenerParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/http.rs",
+        "symbol": "src.ListenerParams",
+        "detail": "struct · isolated · src/http.rs:247",
+        "line": 247,
+        "fact_id": "024fc88217eb0281e403291310693b59"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.PostParams",
+    "source": "dead-code",
+    "description": "struct \"src.PostParams\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/http.rs",
+        "symbol": "src.PostParams",
+        "detail": "struct · isolated · src/http.rs:264",
+        "line": 264,
+        "fact_id": "f88ee71c1af589f023a8ad954361bdaa"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.ApkParams",
+    "source": "dead-code",
+    "description": "struct \"src.ApkParams\" is unreferenced — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/http.rs",
+        "symbol": "src.ApkParams",
+        "detail": "struct · unreferenced · src/http.rs:320",
+        "line": 320,
+        "fact_id": "4f0d73bef0a4e03a44814dc68d4f463f"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.ApkArgs",
+    "source": "dead-code",
+    "description": "struct \"src.ApkArgs\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/commands.rs",
+        "symbol": "src.ApkArgs",
+        "detail": "struct · isolated · src/commands.rs:160",
+        "line": 160,
+        "fact_id": "8a72afdf849cdaeef168fbe4378de858"
+      },
+      {
+        "symbol": "src.ApkArgs",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "8a72afdf849cdaeef168fbe4378de858"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.BuildArgs",
+    "source": "dead-code",
+    "description": "struct \"src.BuildArgs\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/commands.rs",
+        "symbol": "src.BuildArgs",
+        "detail": "struct · isolated · src/commands.rs:135",
+        "line": 135,
+        "fact_id": "49e0334e7e98841ce3f2fcdb7b87d195"
+      },
+      {
+        "symbol": "src.BuildArgs",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "49e0334e7e98841ce3f2fcdb7b87d195"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.ListenArgs",
+    "source": "dead-code",
+    "description": "struct \"src.ListenArgs\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/commands.rs",
+        "symbol": "src.ListenArgs",
+        "detail": "struct · isolated · src/commands.rs:51",
+        "line": 51,
+        "fact_id": "73c4fbf3af4c9e1933f5da94f94f7af2"
+      },
+      {
+        "symbol": "src.ListenArgs",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "73c4fbf3af4c9e1933f5da94f94f7af2"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.PayloadArgs",
+    "source": "dead-code",
+    "description": "struct \"src.PayloadArgs\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/commands.rs",
+        "symbol": "src.PayloadArgs",
+        "detail": "struct · isolated · src/commands.rs:24",
+        "line": 24,
+        "fact_id": "736078dbb717e689d06f6b40fd42c6ba"
+      },
+      {
+        "symbol": "src.PayloadArgs",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "736078dbb717e689d06f6b40fd42c6ba"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: struct src.PostArgs",
+    "source": "dead-code",
+    "description": "struct \"src.PostArgs\" is isolated — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/commands.rs",
+        "symbol": "src.PostArgs",
+        "detail": "struct · isolated · src/commands.rs:84",
+        "line": 84,
+        "fact_id": "c55c4893fb0a20df4ecfe4002065e0b5"
+      },
+      {
+        "symbol": "src.PostArgs",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "c55c4893fb0a20df4ecfe4002065e0b5"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Dead code candidate: class templates/flutter_carrier/android/app/src/main/kotlin/carrier.MainActivity",
+    "source": "dead-code",
+    "description": "class \"templates/flutter_carrier/android/app/src/main/kotlin/carrier.MainActivity\" is unreferenced — nothing in the snapshot graph references it (medium confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "templates/flutter_carrier/android/app/src/main/kotlin/carrier/MainActivity.kt",
+        "symbol": "templates/flutter_carrier/android/app/src/main/kotlin/carrier.MainActivity",
+        "detail": "class · unreferenced · templates/flutter_carrier/android/app/src/main/kotlin/carrier/MainActivity.kt:12",
+        "line": 12,
+        "fact_id": "f82caae1d50192f118ed1a810dc2de6b"
+      },
+      {
+        "symbol": "templates/flutter_carrier/android/app/src/main/kotlin/carrier.MainActivity",
+        "detail": "exported — may be used outside this snapshot; verify before removal",
+        "fact_id": "f82caae1d50192f118ed1a810dc2de6b"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol"
+    ]
+  },
+  {
+    "title": "Additional dead-code candidates: 9 more (see find_orphans)",
+    "source": "dead-code",
+    "description": "0 further high/medium-confidence orphan(s) were omitted from individual insights and 9 low-confidence orphan(s) (methods/types/consts/vars — usage not edge-tracked) were not surfaced individually. Use the find_orphans tool (output_mode=full) for the complete list.",
+    "confidence": 0.4,
+    "evidence": null,
+    "suggested_actions": [
+      "Run find_orphans with confidence=high and visibility=unexported for the safest cleanup set"
+    ]
+  },
+  {
+    "title": "Performance risk (call-in-loop, O(n)): src.check",
+    "source": "performance",
+    "description": "Calls src.check_tool inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.9,
+    "evidence": [
+      {
+        "file": "src/doctor.rs",
+        "symbol": "src.check",
+        "detail": "Calls src.check_tool inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop.",
+        "line": 54,
+        "fact_id": "88e5b52ec1065bae02964dd66e15b512"
+      },
+      {
+        "symbol": "src.check",
+        "detail": "call_in_loop=src.check_tool",
+        "fact_id": "88e5b52ec1065bae02964dd66e15b512"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (call-in-loop, O(n)): src.fix",
+    "source": "performance",
+    "description": "Calls src.install_blocking, src.fix inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.9,
+    "evidence": [
+      {
+        "file": "src/doctor.rs",
+        "symbol": "src.fix",
+        "detail": "Calls src.install_blocking, src.fix inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop.",
+        "line": 108,
+        "fact_id": "d6115c3ab8855eb33db0f38cfa98b3a1"
+      },
+      {
+        "symbol": "src.fix",
+        "detail": "call_in_loop=src.install_blocking",
+        "fact_id": "d6115c3ab8855eb33db0f38cfa98b3a1"
+      },
+      {
+        "symbol": "src.fix",
+        "detail": "call_in_loop=src.fix",
+        "fact_id": "d6115c3ab8855eb33db0f38cfa98b3a1"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (nested-loop, depth 2): src.ChainXorEncoder.encode",
+    "source": "performance",
+    "description": "Loops nest 2 deep. That is a count of nested loops, not a complexity: they multiply only when each walks an independent collection. A walk from parents to their children, a loop over a fixed list, or a callee finishing its caller's traversal nests without multiplying. Check which loops here do.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "src/chainxor.rs",
+        "symbol": "src.ChainXorEncoder.encode",
+        "detail": "Loops nest 2 deep. That is a count of nested loops, not a complexity: they multiply only when each walks an independent collection. A walk from parents to their children, a loop over a fixed list, or a callee finishing its caller's traversal nests without multiplying. Check which loops here do.",
+        "line": 59,
+        "fact_id": "7942cea71e740cecf8c3246f2e713873"
+      },
+      {
+        "symbol": "src.ChainXorEncoder.encode",
+        "detail": "loop_depth=2, loop_count=3, cyclomatic=4",
+        "fact_id": "7942cea71e740cecf8c3246f2e713873"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (nested-loop, depth 2): src.MmxEncoder.encode",
+    "source": "performance",
+    "description": "Loops nest 2 deep. That is a count of nested loops, not a complexity: they multiply only when each walks an independent collection. A walk from parents to their children, a loop over a fixed list, or a callee finishing its caller's traversal nests without multiplying. Check which loops here do.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "src/mmx.rs",
+        "symbol": "src.MmxEncoder.encode",
+        "detail": "Loops nest 2 deep. That is a count of nested loops, not a complexity: they multiply only when each walks an independent collection. A walk from parents to their children, a loop over a fixed list, or a callee finishing its caller's traversal nests without multiplying. Check which loops here do.",
+        "line": 29,
+        "fact_id": "89a4232a3188aa64e39caa8be8575afa"
+      },
+      {
+        "symbol": "src.MmxEncoder.encode",
+        "detail": "loop_depth=2, loop_count=3, cyclomatic=4",
+        "fact_id": "89a4232a3188aa64e39caa8be8575afa"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (nested-loop, depth 2): src.data_avoids_badchars",
+    "source": "performance",
+    "description": "Loops nest 2 deep. That is a count of nested loops, not a complexity: they multiply only when each walks an independent collection. A walk from parents to their children, a loop over a fixed list, or a callee finishing its caller's traversal nests without multiplying. Check which loops here do.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "src/chainxor.rs",
+        "symbol": "src.data_avoids_badchars",
+        "detail": "Loops nest 2 deep. That is a count of nested loops, not a complexity: they multiply only when each walks an independent collection. A walk from parents to their children, a loop over a fixed list, or a callee finishing its caller's traversal nests without multiplying. Check which loops here do.",
+        "line": 119,
+        "fact_id": "309f64557313d64931426bb60f309e52"
+      },
+      {
+        "symbol": "src.data_avoids_badchars",
+        "detail": "loop_depth=2, loop_count=3, cyclomatic=6",
+        "fact_id": "309f64557313d64931426bb60f309e52"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (call-in-loop, O(n)): src.write_pumped",
+    "source": "performance",
+    "description": "Calls write_all inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "file": "src/pump.rs",
+        "symbol": "src.write_pumped",
+        "detail": "Calls write_all inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop.",
+        "line": 86,
+        "fact_id": "e133057870ddcb13e1356d4c8003c076"
+      },
+      {
+        "symbol": "src.write_pumped",
+        "detail": "call_in_loop=write_all",
+        "fact_id": "e133057870ddcb13e1356d4c8003c076"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  }
+]

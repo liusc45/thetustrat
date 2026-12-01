@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="200" viewBox="0 0 890 200" role="img" aria-label="thetustrat: crab logo">
+  <title>thetustrat</title>
+  <rect width="890" height="200" fill="#ffffff"/>
+  <!-- flat crimson crab silhouette -->
+  <g fill="#DC143C">
+    <!-- claws: rounded pincers with a wedge bite -->
+    <path d="M52 96 C30 82 24 52 42 34 C60 16 92 24 100 48 C104 60 102 74 94 86 L78 66 L62 74 Z"/>
+    <path d="M228 96 C250 82 256 52 238 34 C220 16 188 24 180 48 C176 60 178 74 186 86 L202 66 L218 74 Z"/>
+    <!-- arms -->
+    <path d="M96 84 L72 116 L92 130 L116 104 Z"/>
+    <path d="M184 84 L208 116 L188 130 L164 104 Z"/>
+    <!-- body -->
+    <ellipse cx="140" cy="132" rx="66" ry="36"/>
+    <!-- legs, three per side -->
+    <g stroke="#DC143C" stroke-width="13" stroke-linecap="round">
+      <path d="M92 146 L52 168"/>
+      <path d="M100 162 L66 188"/>
+      <path d="M120 172 L100 194"/>
+      <path d="M188 146 L228 168"/>
+      <path d="M180 162 L214 188"/>
+      <path d="M160 172 L180 194"/>
+    </g>
+    <!-- eye stalks -->
+    <rect x="118" y="66" width="10" height="30" rx="5"/>
+    <rect x="152" y="66" width="10" height="30" rx="5"/>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="123" cy="64" r="11"/>
+    <circle cx="157" cy="64" r="11"/>
+  </g>
+  <g fill="#333333">
+    <circle cx="123" cy="64" r="5"/>
+    <circle cx="157" cy="64" r="5"/>
+  </g>
+  <!-- wordmark -->
+  <text x="322" y="141" font-family="Arial Black, Helvetica, sans-serif" font-size="92" font-weight="900" letter-spacing="1"><tspan fill="#333333">THE</tspan><tspan fill="#DC143C">TUSTRAT</tspan></text>
+</svg>

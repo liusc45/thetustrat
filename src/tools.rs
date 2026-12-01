@@ -24,6 +24,14 @@ pub struct Tool {
     pub system_paths: Vec<String>,
     pub version_args: Vec<String>,
     pub normal_secs: u64,
+    pub(crate) download: Option<Download>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Download {
+    pub url: String,
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Deserialize)]

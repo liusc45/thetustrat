@@ -21,12 +21,21 @@ pub enum Via {
     Apktool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct KeystoreRef {
     pub path: PathBuf,
     pub alias: String,
     pub store_pass: String,
     pub key_pass: String,
+}
+
+impl std::fmt::Debug for KeystoreRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeystoreRef")
+            .field("path", &self.path)
+            .field("alias", &self.alias)
+            .finish_non_exhaustive()
+    }
 }
 
 impl KeystoreRef {
@@ -36,6 +45,19 @@ impl KeystoreRef {
                 "/keystore/path",
                 &self.path.display().to_string(),
                 "must be an absolute path",
+            ));
+        }
+        if self
+            .path
+            .as_os_str()
+            .as_encoded_bytes()
+            .iter()
+            .any(|b| b.is_ascii_whitespace() || *b == 0)
+        {
+            return Err(spec_err(
+                "/keystore/path",
+                "[invalid path]",
+                "whitespace and NUL are forbidden",
             ));
         }
         safe_identifier(&self.alias, "/keystore/alias")?;
@@ -102,6 +124,7 @@ async fn build_flutter(
             reason: "the APK carrier only accepts the android_apk_raw route".into(),
         });
     }
+    keystore.validate()?;
     let payload = msfvenom::generate(ctx, spec, false).await?;
     let package = format!("{DEFAULT_ORG}.{DEFAULT_PROJECT}");
     let carrier = CarrierSpec {
@@ -113,6 +136,7 @@ async fn build_flutter(
     };
     let project = flutter::generate_project(ctx, &carrier, &payload.path, ctx.tempdir.path())?;
     let apk = flutter::build_apk(ctx, &project).await?;
+    drop(project);
     flutter::sign_and_verify(
         ctx,
         &apk,
@@ -147,8 +171,7 @@ pub async fn sign_apk(
         ("KS_PASS", keystore.store_pass.as_str()),
         ("KEY_PASS", keystore.key_pass.as_str()),
     ];
-    let wrapper = flutter::shell_wrapper(ctx, "apksigner", &bin, &secrets, None)?;
-    exec::run(ctx, &wrapper, &args).await?.checked()?;
+    flutter::run_wrapped(ctx, tool, &bin, &secrets, None, &args).await?;
     let argv = std::iter::once(bin.into_os_string())
         .chain(args.iter().cloned())
         .map(|arg| redact(&arg.to_string_lossy()))
@@ -163,10 +186,9 @@ pub async fn check_signature(
 ) -> Result<(), FatratError> {
     let tool = tools::find("apksigner")?;
     let bin = tool.resolve(ctx)?;
-    let wrapper = flutter::shell_wrapper(ctx, "apksigner", &bin, &[], None)?;
     let mut args = flags(&[("verify", ""), ("--verbose", ""), ("--print-certs", "")]);
     args.push(apk.into());
-    let out = exec::run(ctx, &wrapper, &args).await?.checked()?;
+    let out = flutter::run_wrapped(ctx, tool, &bin, &[], None, &args).await?;
     let text = text_of(&out);
     for scheme in ["v2", "v3"] {
         let needle = format!("Verified using {scheme} scheme");
@@ -289,8 +311,7 @@ pub async fn keytool_digest(
         }
     };
 
-    let wrapper = flutter::shell_wrapper(ctx, "keytool", &bin, &secrets, None)?;
-    let out = exec::run(ctx, &wrapper, &args).await?.checked()?;
+    let out = flutter::run_wrapped(ctx, tool, &bin, &secrets, None, &args).await?;
     let text = text_of(&out);
     fingerprint(&text, "SHA256:").ok_or_else(|| {
         FatratError::Tool(format!(

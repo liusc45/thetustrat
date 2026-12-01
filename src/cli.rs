@@ -2,13 +2,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use serde_json::{json, Value};
 use thetustrat::config::Config;
 use thetustrat::doctor::{DoctorReport, Fix};
 use thetustrat::error::{redact, FatratError};
 use thetustrat::exec::{ExecOutput, TAIL_BYTES, TAIL_LINES};
 use thetustrat::msfvenom::Artifact;
 use thetustrat::verify::{self, ArtifactKind, Verified};
-use serde_json::{json, Value};
 
 pub struct Run {
     pub artifact: Artifact,

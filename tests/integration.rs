@@ -67,7 +67,10 @@ fn success_publishes_a_verified_artifact_with_clean_env() {
     );
 
     let env = home.read("env.txt");
-    assert!(!env.contains("THETUSTRAT_TEST_CANARY"), "env leaked:\n{env}");
+    assert!(
+        !env.contains("THETUSTRAT_TEST_CANARY"),
+        "env leaked:\n{env}"
+    );
     assert!(
         env.contains(&format!("HOME={}\n", home.path.display())),
         "{env}"

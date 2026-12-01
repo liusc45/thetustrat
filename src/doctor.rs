@@ -1,17 +1,15 @@
-use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::config::RunContext;
 use crate::error::FatratError;
-use crate::tools::{self, Tool, Version};
+use crate::tools::{self, Download, Tool, Version};
 
 const DOWNLOAD_TIMEOUT_SECS: u64 = 600;
 const MAX_DOWNLOAD_BYTES: u64 = 1 << 30;
@@ -117,13 +115,16 @@ pub async fn fix(ctx: &RunContext, tools: &[Tool], dry_run: bool) -> DoctorRepor
         let Some(tool) = tools.iter().find(|tool| tool.name == state.name) else {
             continue;
         };
-        let fix = match downloads().get(&tool.name) {
-            Some(download) if dry_run => Fix::Instructions {
-                detail: format!(
-                    "would download {} to {}",
-                    download.url,
-                    ctx.thetustrat_home.join(&tool.pinned_rel_path).display()
-                ),
+        let fix = match &tool.download {
+            Some(download) if dry_run => match validate_download(download) {
+                Err(detail) => Fix::Failed { detail },
+                Ok(()) => Fix::Instructions {
+                    detail: format!(
+                        "would download {} to {}",
+                        download.url,
+                        ctx.thetustrat_home.join(&tool.pinned_rel_path).display()
+                    ),
+                },
             },
             Some(download) => match install_blocking(ctx, tool, download).await {
                 Ok(path) => {
@@ -198,59 +199,41 @@ async fn install_blocking(
         .map_err(|e| e.to_string())?
 }
 
-#[derive(Clone, Debug, Deserialize)]
-struct Download {
-    url: String,
-    sha256: String,
-}
-
-fn downloads() -> &'static BTreeMap<String, Download> {
-    static DOWNLOADS: OnceLock<BTreeMap<String, Download>> = OnceLock::new();
-    DOWNLOADS.get_or_init(|| {
-        #[derive(Deserialize)]
-        struct Entry {
-            name: String,
-            download: Option<Download>,
-        }
-        #[derive(Deserialize)]
-        struct Manifest {
-            tool: Vec<Entry>,
-        }
-        toml::from_str::<Manifest>(tools::TOOLS_TOML)
-            .expect("embedded tools.toml is valid")
-            .tool
-            .into_iter()
-            .filter_map(|entry| entry.download.map(|download| (entry.name, download)))
-            .collect()
-    })
+fn validate_download(download: &Download) -> Result<(), String> {
+    if !download.url.starts_with("https://") {
+        return Err("tools.toml: set download.url to an https:// URL".into());
+    }
+    if download.sha256.len() != 64 || !download.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(
+            "tools.toml: set download.sha256 to the publisher's SHA-256 (64 hex digits)".into(),
+        );
+    }
+    Ok(())
 }
 
 fn install(home: &Path, tool: &Tool, download: &Download) -> Result<PathBuf, String> {
     let target = home.join(&tool.pinned_rel_path);
-    if let Some(dir) = target.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let part = target.with_extension("part");
-    let installed =
-        fetch(&download.url, &part).and_then(|()| place(&part, &download.sha256, &target));
-    if installed.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    installed.map(|()| target)
+    let dir = target.parent().ok_or("invalid tool path")?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut part = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    fetch(download, part.as_file_mut())?;
+    place(part.path(), &download.sha256, &target)?;
+    Ok(target)
 }
 
-fn fetch(url: &str, part: &Path) -> Result<(), String> {
+fn fetch(download: &Download, file: &mut File) -> Result<(), String> {
+    validate_download(download)?;
     let agent = ureq::AgentBuilder::new()
+        .https_only(true)
         .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
         .build();
     let response = agent
-        .get(url)
+        .get(&download.url)
         .call()
         .map_err(|e| format!("download failed: {e}"))?;
-    let mut file = File::create(part).map_err(|e| e.to_string())?;
     let written = std::io::copy(
         &mut response.into_reader().take(MAX_DOWNLOAD_BYTES + 1),
-        &mut file,
+        file,
     )
     .map_err(|e| format!("download failed: {e}"))?;
     if written > MAX_DOWNLOAD_BYTES {
@@ -261,9 +244,6 @@ fn fetch(url: &str, part: &Path) -> Result<(), String> {
 
 fn place(part: &Path, expected: &str, target: &Path) -> Result<(), String> {
     let expected = expected.to_ascii_lowercase();
-    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("tools.toml: download.sha256 must be 64 hex digits".into());
-    }
     let mut file = File::open(part).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let (mut buf, mut first) = ([0u8; 64 * 1024], true);
@@ -346,9 +326,6 @@ mod tests {
             let err = place(&part, &"0".repeat(64), &target).unwrap_err();
             assert!(err.contains(needle), "{err}");
         }
-        assert!(place(&part, "nothex", &target)
-            .unwrap_err()
-            .contains("64 hex"));
         assert_eq!(fs::read(&target).unwrap(), before, "target untouched");
     }
 }

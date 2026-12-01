@@ -243,7 +243,7 @@ pub async fn build(
     let rendered = render(spec.template, &encode(spec.encoder, &input)?)?;
     std::fs::write(&src, rendered)?;
     compile(ctx, spec.target, &args, &src, &staged).await?;
-    let verified = verify::verify_artifact(&staged, ArtifactKind::Pe)?;
+    let verified = verify::verify_or_retain(ctx, &staged, ArtifactKind::Pe)?;
     pe::check(&std::fs::read(&staged)?, spec.target, &staged)?;
     publish(&staged, &path)?;
     Ok(Artifact {

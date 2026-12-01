@@ -246,7 +246,9 @@ From the self-audit in `reviews/agy-gap-audit.md`, the honest state:
   in the templates (`templates/cpp/carrier.cpp`, `MainActivity.kt`). Treat those artifacts as
   build-system output, not as a working carrier; the lab roundtrip is pending. A warning is
   printed on every such build.
-- The Windows host build path is untested on a real Windows machine (`src/cpp/msvc.rs`).
-- The HTTP `/v1/*` routes do not yet apply the `/mcp` Host allowlist or the build semaphore;
-  keep `serve` on loopback without a token, as enforced.
-- `Via::Apktool`, `runs/<id>/failures/` and the opencode skill are pending.
+- The Windows host build path now **type-checks for `x86_64-pc-windows-msvc`** (and CI checks
+  it), but it is still untested end-to-end on a real Windows machine.
+- The HTTP `/v1/*` routes now share the `/mcp` Host allowlist (421 before auth), the build
+  semaphore and a constant-time token comparison; without a token only loopback binds are allowed.
+- `Via::Apktool` is being wired; the opencode skill ships in `skills/thetustrat/SKILL.md`;
+  failed artifacts are retained under `output/failures/` for diagnosis.

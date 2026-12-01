@@ -1,5 +1,7 @@
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use crate::config::RunContext;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -101,6 +103,39 @@ pub fn verify_artifact(path: &Path, kind: ArtifactKind) -> Result<Verified, Fatr
         bytes: data.len() as u64,
         sha256: hex(&Sha256::digest(&data)),
     })
+}
+
+/// Verifies a staged artifact; on failure keeps a copy under `output/failures/` so the
+/// most expensive bugs to diagnose do not disappear with the run's tempdir.
+pub fn verify_or_retain(
+    ctx: &RunContext,
+    staged: &Path,
+    kind: ArtifactKind,
+) -> Result<Verified, FatratError> {
+    match verify_artifact(staged, kind) {
+        Ok(verified) => Ok(verified),
+        Err(err) => {
+            if let Some(path) = retain_failed(ctx, staged) {
+                tracing::debug!(path = %path.display(), "failed artifact retained for diagnosis");
+            }
+            Err(err)
+        }
+    }
+}
+
+fn retain_failed(ctx: &RunContext, staged: &Path) -> Option<PathBuf> {
+    if !staged.is_file() {
+        return None;
+    }
+    let dir = ctx.out_dir.join("failures");
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = staged.file_name()?.to_string_lossy();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let dest = dir.join(format!("{stamp}-{name}"));
+    std::fs::copy(staged, &dest).ok().map(|_| dest)
 }
 
 #[cfg(test)]

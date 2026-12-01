@@ -3,7 +3,9 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use nix::sys::signal::{killpg, Signal};
+#[cfg(unix)]
 use nix::unistd::Pid;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
@@ -102,13 +104,15 @@ pub async fn run_with_timeout(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0);
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     let started = Instant::now();
     let mut child = cmd
         .spawn()
         .map_err(|e| FatratError::Tool(format!("cannot start `{}`: {e}", bin.display())))?;
+    #[cfg(unix)]
     let pid = Pid::from_raw(child.id().expect("child was spawned") as i32);
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let mut stderr = child.stderr.take().expect("stderr is piped");
@@ -124,7 +128,11 @@ pub async fn run_with_timeout(
         Ok(Ok((_, _, status))) => status,
         Ok(Err(e)) => return Err(FatratError::Io(e)),
         Err(_) => {
+            #[cfg(unix)]
             let _ = killpg(pid, Signal::SIGKILL);
+            // TODO(windows): nested children need a Job Object; only the direct child dies today.
+            #[cfg(not(unix))]
+            let _ = child.kill().await;
             let _ = child.wait().await;
             return Err(FatratError::Timeout {
                 tool: tool.name.clone(),

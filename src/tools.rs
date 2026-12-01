@@ -1,10 +1,12 @@
 use std::ffi::OsString;
 use std::fmt;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::OnceLock;
 
+#[cfg(unix)]
 use nix::unistd::Uid;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -112,29 +114,32 @@ fn check_candidate(candidate: &Path) -> Result<PathBuf, String> {
     let path =
         std::fs::canonicalize(candidate).map_err(|e| format!("{}: {e}", candidate.display()))?;
     let md = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mode = md.mode() & 0o777;
     if !md.is_file() {
         return Err(format!("{} is not a regular file", path.display()));
     }
-    if mode & 0o111 == 0 {
-        return Err(format!(
-            "{} is not executable (mode {mode:o})",
-            path.display()
-        ));
-    }
-    if mode & 0o022 != 0 {
-        return Err(format!(
-            "{} is writable by group/other (mode {mode:o})",
-            path.display()
-        ));
-    }
-    let uid = md.uid();
-    let euid = Uid::effective().as_raw();
-    if uid != 0 && uid != euid {
-        return Err(format!(
-            "{} is owned by uid {uid}, expected uid {euid} or root",
-            path.display()
-        ));
+    #[cfg(unix)]
+    {
+        let mode = md.mode() & 0o777;
+        if mode & 0o111 == 0 {
+            return Err(format!(
+                "{} is not executable (mode {mode:o})",
+                path.display()
+            ));
+        }
+        if mode & 0o022 != 0 {
+            return Err(format!(
+                "{} is writable by group/other (mode {mode:o})",
+                path.display()
+            ));
+        }
+        let uid = md.uid();
+        let euid = Uid::effective().as_raw();
+        if uid != 0 && uid != euid {
+            return Err(format!(
+                "{} is owned by uid {uid}, expected uid {euid} or root",
+                path.display()
+            ));
+        }
     }
     Ok(path)
 }

@@ -62,6 +62,7 @@ pub async fn compile(ctx: &RunContext, src: &Path, out: &Path) -> Result<(), Fat
     if !found.status.success() || !Path::new(&vsroot).is_absolute() || vsroot.contains(['"', '%']) {
         return Err(missing());
     }
+    let workdir = src.parent().unwrap_or(Path::new(".")).to_path_buf();
     let (src, out) = (
         src.file_name().unwrap_or_default(),
         out.file_name().unwrap_or_default(),
@@ -77,7 +78,7 @@ pub async fn compile(ctx: &RunContext, src: &Path, out: &Path) -> Result<(), Fat
     cmd.args(["/d", "/v:off", "/s", "/c"])
         .raw_arg(format!("\"{line}\""))
         .env("VSROOT", vsroot)
-        .current_dir(src.parent().unwrap_or(Path::new(".")))
+        .current_dir(workdir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

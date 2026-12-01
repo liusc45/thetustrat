@@ -1,5 +1,6 @@
 use std::fs::{self, File};
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -267,6 +268,7 @@ fn place(part: &Path, expected: &str, target: &Path) -> Result<(), String> {
     if got != expected {
         return Err(format!("sha256 mismatch: expected {expected}, got {got}"));
     }
+    #[cfg(unix)]
     fs::set_permissions(part, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     fs::rename(part, target).map_err(|e| e.to_string())
 }

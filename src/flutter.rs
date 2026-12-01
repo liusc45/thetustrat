@@ -161,7 +161,7 @@ pub async fn sign_and_verify(
 ) -> Result<Artifact, FatratError> {
     keystore.validate()?;
     let (signed, argv) = apk::sign_apk(ctx, apk, keystore).await?;
-    let verified = verify::verify_artifact(&signed, ArtifactKind::Zip)?;
+    let verified = verify::verify_or_retain(ctx, &signed, ArtifactKind::Zip)?;
     apk::check_signature(ctx, &signed, keystore).await?;
     apk::check_alignment(ctx, &signed).await?;
     apk::check_badging(ctx, &signed, package).await?;

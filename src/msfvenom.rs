@@ -88,7 +88,8 @@ pub async fn generate(
         });
     }
     exec::run(ctx, tool, &args).await?.checked()?;
-    let verified = verify::verify_artifact(&ctx.tempdir.path().join(out_name(spec)), kind)?;
+    let staged = ctx.tempdir.path().join(out_name(spec));
+    let verified = verify::verify_or_retain(ctx, &staged, kind)?;
     publish(&ctx.tempdir.path().join(out_name(spec)), &path)?;
     Ok(Artifact {
         path,

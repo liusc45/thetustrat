@@ -104,7 +104,18 @@ fn empty_artifact_is_rejected_and_nothing_is_published() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(json["code"], "verification_failed");
     assert_eq!(json["expected"], "len > 0");
-    assert_eq!(fs::read_dir(home.path.join("output")).unwrap().count(), 0);
+    // Only the diagnostic copy may remain: nothing is ever published as an artifact.
+    let entries: Vec<_> = fs::read_dir(home.path.join("output"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(entries, ["failures"]);
+    assert_eq!(
+        fs::read_dir(home.path.join("output/failures"))
+            .unwrap()
+            .count(),
+        1
+    );
 }
 
 #[test]

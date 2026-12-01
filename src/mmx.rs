@@ -26,6 +26,11 @@ pub enum MmxError {
 }
 
 impl MmxEncoder {
+    /// The 8-byte key the decoder stub needs; the contract is little-endian qword XOR.
+    pub fn key(&self) -> [u8; BLOCK_LEN] {
+        self.key
+    }
+
     pub fn encode(&self, shellcode: &[u8]) -> Vec<u8> {
         let padded_len = padded_len(shellcode.len());
         let mut encoded = Vec::with_capacity(padded_len);

@@ -255,6 +255,9 @@ fn print_doctor(report: &DoctorReport) {
         if let Some(fix) = &t.fix {
             println!("{:<26}         fix: {fix}", "");
         }
+        if let Some(note) = &t.version_unknown {
+            println!("{:<26}         note: version not enforced ({note})", "");
+        }
     }
     for result in &report.fixes {
         let detail = match &result.fix {

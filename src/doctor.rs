@@ -25,6 +25,10 @@ pub struct ToolReport {
     pub version_ok: bool,
     pub perms_ok: bool,
     pub fix: Option<String>,
+    /// Set when the tool works but does not report a version (e.g. the packaged
+    /// metasploit in Kali prints "version unknown"): the minimum cannot be enforced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_unknown: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -75,6 +79,7 @@ async fn check_tool(ctx: &RunContext, tool: &Tool) -> ToolReport {
         version_ok: false,
         perms_ok: false,
         fix: None,
+        version_unknown: None,
     };
     report.found = tool
         .candidates(ctx)
@@ -95,7 +100,12 @@ async fn check_tool(ctx: &RunContext, tool: &Tool) -> ToolReport {
                         ));
                     }
                 }
-                Err(e) => report.fix = Some(format!("could not determine the version: {e}")),
+                Err(e) => {
+                    // A packaged build may not report a version; the tool still works,
+                    // so this is a warning, not a failed check.
+                    report.version_ok = true;
+                    report.version_unknown = Some(e.to_string());
+                }
             }
         }
         Err(FatratError::MissingTool { fix, .. }) => report.fix = Some(fix),

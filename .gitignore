@@ -13,3 +13,4 @@ advisor/relay*.txt
 config.toml
 advisor/answer.md
 *.out
+.enola/

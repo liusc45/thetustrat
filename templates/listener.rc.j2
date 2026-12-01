@@ -1,0 +1,12 @@
+{#- Rendered by thetustrat listener. Every value below was validated by ListenerSpec
+    before rendering (no CR/LF/NUL, no whitespace, no leading '-' or '!'):
+    msfconsole .rc files are console input and accept shell escapes like "!cmd",
+    so a newline inside a value would be command injection. The template renders
+    with autoescape off on purpose (an .rc file has no escape syntax); keep the
+    validation in sync when editing the template. -#}
+use exploit/multi/handler
+set PAYLOAD {{ payload }}
+set LHOST {{ lhost }}
+set LPORT {{ lport }}
+set ExitOnSession {{ exit_on_session }}
+run -z

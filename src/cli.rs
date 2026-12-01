@@ -1,0 +1,304 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use thetustrat::config::Config;
+use thetustrat::doctor::{DoctorReport, Fix};
+use thetustrat::error::{redact, FatratError};
+use thetustrat::exec::{ExecOutput, TAIL_BYTES, TAIL_LINES};
+use thetustrat::msfvenom::Artifact;
+use thetustrat::verify::{self, ArtifactKind, Verified};
+use serde_json::{json, Value};
+
+pub struct Run {
+    pub artifact: Artifact,
+    pub manifest: Option<PathBuf>,
+    pub rc: Option<String>,
+    pub launched: Option<ExecOutput>,
+}
+
+impl Run {
+    fn to_json(&self) -> Value {
+        let mut json = self.artifact.to_json();
+        if let Some(rc) = &self.rc {
+            json["rc"] = json!(rc);
+        }
+        if let Some(path) = &self.manifest {
+            json["manifest"] = json!(path);
+        }
+        if let Some(out) = &self.launched {
+            let (stdout, _) = thetustrat::exec::tail(&out.stdout, TAIL_LINES, TAIL_BYTES);
+            let (stderr, _) = thetustrat::exec::tail(&out.stderr, TAIL_LINES, TAIL_BYTES);
+            json["launched"] = json!({
+                "exit": out.exit_code,
+                "stdout_tail": redact(&stdout),
+                "stderr_tail": redact(&stderr),
+            });
+        }
+        json
+    }
+}
+
+pub enum Outcome {
+    Run(Run),
+    Verify(Inspected),
+    Doctor(DoctorReport),
+    Config(Config),
+    /// Nothing to print: the subcommand owned stdout (MCP).
+    #[cfg(feature = "mcp")]
+    Silent,
+}
+
+impl Outcome {
+    pub fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Doctor(report) if !report.ok => ExitCode::FAILURE,
+            _ => ExitCode::SUCCESS,
+        }
+    }
+
+    pub fn to_json(&self) -> Result<Value, FatratError> {
+        Ok(match self {
+            Self::Run(run) => run.to_json(),
+            Self::Verify(inspected) => inspected.to_json(),
+            Self::Doctor(report) => serde_json::to_value(report).map_err(json_err)?,
+            Self::Config(config) => serde_json::to_value(config).map_err(json_err)?,
+            #[cfg(feature = "mcp")]
+            Self::Silent => Value::Null,
+        })
+    }
+}
+
+pub fn json_err(e: serde_json::Error) -> FatratError {
+    FatratError::Tool(format!("serializing output: {e}"))
+}
+
+pub struct Inspected {
+    pub path: PathBuf,
+    pub kind: ArtifactKind,
+    pub verified: Verified,
+    pub pe: Option<PeHeader>,
+}
+
+pub struct PeHeader {
+    pub offset: usize,
+    pub machine: u16,
+}
+
+impl PeHeader {
+    pub fn arch(&self) -> &'static str {
+        match self.machine {
+            0x8664 => "x86-64",
+            0x014c => "x86",
+            0xaa64 => "ARM64",
+            _ => "unknown",
+        }
+    }
+}
+
+impl Inspected {
+    pub fn to_json(&self) -> Value {
+        let mut json = json!({
+            "path": self.path,
+            "kind": self.kind,
+            "bytes": self.verified.bytes,
+            "sha256": self.verified.sha256,
+        });
+        if let Some(pe) = &self.pe {
+            json["pe"] = json!({
+                "offset": pe.offset,
+                "machine": format!("{:#06x}", pe.machine),
+                "arch": pe.arch(),
+            });
+        }
+        json
+    }
+}
+
+pub fn inspect(path: &Path) -> Result<Inspected, FatratError> {
+    let data = fs::read(path)?;
+    let kind = identify(&data);
+    let pe = match (kind, e_lfanew(&data)) {
+        (ArtifactKind::Pe, Some(offset)) => data
+            .get(offset + 4..offset + 6)
+            .and_then(|raw| raw.try_into().ok())
+            .map(|raw| PeHeader {
+                offset,
+                machine: u16::from_le_bytes(raw),
+            }),
+        _ => None,
+    };
+    Ok(Inspected {
+        verified: verify::verify_artifact(path, kind)?,
+        path: path.to_path_buf(),
+        kind,
+        pe,
+    })
+}
+
+pub fn identify(data: &[u8]) -> ArtifactKind {
+    if data.starts_with(b"MZ")
+        && e_lfanew(data).is_some_and(|off| data.get(off..off + 4) == Some(b"PE\0\0"))
+    {
+        ArtifactKind::Pe
+    } else if data.starts_with(b"\x7fELF") {
+        ArtifactKind::Elf
+    } else if data.starts_with(b"PK\x03\x04") {
+        ArtifactKind::Zip
+    } else if data.starts_with(&[0xcf, 0xfa, 0xed, 0xfe])
+        || data.starts_with(&[0xfe, 0xed, 0xfa, 0xcf])
+    {
+        ArtifactKind::MachO
+    } else {
+        ArtifactKind::Text
+    }
+}
+
+fn e_lfanew(data: &[u8]) -> Option<usize> {
+    data.get(0x3c..0x40)
+        .and_then(|raw| u32::from_le_bytes(raw.try_into().ok()?).try_into().ok())
+}
+
+pub fn print_human(outcome: &Outcome) {
+    match outcome {
+        Outcome::Config(config) => {
+            println!(
+                "{}",
+                toml::to_string_pretty(config).unwrap_or_else(|e| e.to_string())
+            )
+        }
+        Outcome::Doctor(report) => print_doctor(report),
+        Outcome::Verify(inspected) => {
+            println!(
+                "{} -> {} ({} bytes)\nsha256  {}",
+                inspected.kind,
+                inspected.path.display(),
+                inspected.verified.bytes,
+                inspected.verified.sha256
+            );
+            if let Some(pe) = &inspected.pe {
+                println!(
+                    "pe header at 0x{:x}, machine {:#06x} ({})",
+                    pe.offset,
+                    pe.machine,
+                    pe.arch()
+                );
+            }
+        }
+        Outcome::Run(run) => print_run(run),
+        #[cfg(feature = "mcp")]
+        Outcome::Silent => {}
+    }
+}
+
+fn print_run(run: &Run) {
+    if !run.artifact.argv.is_empty() {
+        println!("{}", run.artifact.argv.join(" "));
+    }
+    if let Some(rc) = &run.rc {
+        print!("{rc}");
+    }
+    match (&run.artifact.bytes, &run.artifact.sha256) {
+        (Some(bytes), Some(sha256)) => println!(
+            "{} -> {} ({bytes} bytes)\nsha256  {sha256}",
+            run.artifact.kind,
+            run.artifact.path.display()
+        ),
+        _ => println!(
+            "dry-run: would write {} ({})",
+            run.artifact.path.display(),
+            run.artifact.kind
+        ),
+    }
+    if let Some(path) = &run.manifest {
+        println!("manifest {}", path.display());
+    }
+    if let Some(out) = &run.launched {
+        let (stdout, stderr) = (
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        for line in stdout.lines().chain(stderr.lines()) {
+            eprintln!("[msfconsole] {line}");
+        }
+        println!(
+            "msfconsole exited with {}",
+            out.exit_code
+                .map_or("a signal".into(), |code| format!("code {code}"))
+        );
+    }
+}
+
+fn print_doctor(report: &DoctorReport) {
+    for t in &report.tools {
+        let status = if !t.found {
+            "MISSING"
+        } else if !t.perms_ok {
+            "PERMS"
+        } else if t.version.is_none() {
+            "NOVER"
+        } else if !t.version_ok {
+            "OLD"
+        } else {
+            "ok"
+        };
+        let version = t
+            .version
+            .map_or_else(String::new, |v| format!(" {v} (>= {})", t.min_version));
+        println!(
+            "{:<26} {:<8} {}{}",
+            t.name,
+            status,
+            t.path.clone().unwrap_or_default(),
+            version
+        );
+        if let Some(fix) = &t.fix {
+            println!("{:<26}         fix: {fix}", "");
+        }
+    }
+    for result in &report.fixes {
+        let detail = match &result.fix {
+            Fix::Instructions { detail } => format!("instructions: {detail}"),
+            Fix::Installed { path } => format!("installed {}", path.display()),
+            Fix::Failed { detail } => format!("FAILED: {detail}"),
+        };
+        println!("{:<26}         fix -> {detail}", result.tool);
+    }
+    println!(
+        "{}",
+        if report.ok {
+            "all tools ok"
+        } else {
+            "some tools need attention"
+        }
+    );
+}
+
+pub fn print_error(err: &FatratError, json: bool) {
+    if json {
+        eprintln!("{}", err.to_json());
+        return;
+    }
+    eprintln!("error[{}]: {err}", err.code());
+    if let FatratError::ToolFailed {
+        argv,
+        stderr_tail,
+        truncated,
+        hint,
+        ..
+    } = err
+    {
+        eprintln!("argv: {}", argv.join(" "));
+        for line in stderr_tail.lines() {
+            eprintln!("  | {line}");
+        }
+        if *truncated {
+            eprintln!(
+                "  | ... (stderr truncated to the last {TAIL_LINES} lines / {TAIL_BYTES} bytes)"
+            );
+        }
+        if let Some(hint) = hint {
+            eprintln!("hint: {hint}");
+        }
+    }
+}

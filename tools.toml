@@ -1,0 +1,94 @@
+# Embedded at compile time (include_str! in src/tools.rs): edit and rebuild.
+# system_paths is the allowlist consulted only when config `system_paths = true`.
+
+[[tool]]
+name = "msfvenom"
+min_version = "6.3.0"
+pinned_rel_path = "tools/msfvenom/bin/msfvenom"
+system_paths = ["/usr/bin/msfvenom", "/usr/local/bin/msfvenom", "/opt/homebrew/bin/msfvenom"]
+version_args = ["--version"]
+normal_secs = 10
+
+[[tool]]
+name = "msfconsole"
+min_version = "6.3.0"
+pinned_rel_path = "tools/msfconsole/bin/msfconsole"
+system_paths = ["/usr/bin/msfconsole", "/usr/local/bin/msfconsole", "/opt/homebrew/bin/msfconsole"]
+version_args = ["--version"]
+normal_secs = 10
+
+[[tool]]
+name = "apktool"
+min_version = "2.9.0"
+pinned_rel_path = "tools/apktool/bin/apktool"
+system_paths = ["/usr/bin/apktool", "/usr/local/bin/apktool", "/opt/homebrew/bin/apktool"]
+version_args = ["--version"]
+normal_secs = 30
+
+[[tool]]
+name = "apksigner"
+min_version = "0.9"
+pinned_rel_path = "tools/apksigner/bin/apksigner"
+system_paths = ["/usr/bin/apksigner", "/usr/local/bin/apksigner", "/opt/homebrew/bin/apksigner"]
+version_args = ["--version"]
+normal_secs = 10
+
+[[tool]]
+name = "aapt2"
+min_version = "2.19"
+pinned_rel_path = "tools/aapt2/bin/aapt2"
+system_paths = ["/usr/bin/aapt2", "/usr/local/bin/aapt2", "/opt/homebrew/bin/aapt2"]
+version_args = ["version"]
+normal_secs = 10
+
+[[tool]]
+name = "java"
+min_version = "17.0"
+pinned_rel_path = "tools/java/bin/java"
+system_paths = ["/usr/bin/java", "/usr/local/bin/java", "/opt/homebrew/bin/java"]
+version_args = ["-version"]
+normal_secs = 5
+
+# Same pinned JDK as `java`: keytool never reads the keystore password from argv
+# (the carrier uses `-storepass:env`), so it stays out of the process table.
+[[tool]]
+name = "keytool"
+min_version = "17.0"
+pinned_rel_path = "tools/java/bin/keytool"
+system_paths = []
+version_args = ["-version"]
+normal_secs = 30
+
+[[tool]]
+name = "flutter"
+min_version = "3.50.1"
+pinned_rel_path = "tools/flutter/bin/flutter"
+system_paths = ["/usr/local/bin/flutter", "/opt/homebrew/bin/flutter"]
+version_args = ["--version"]
+normal_secs = 1800
+
+# The real binary lives in the Android SDK (build-tools); the pinned copy is a
+# wrapper that reports its version and forwards everything else.
+[[tool]]
+name = "zipalign"
+min_version = "37.0.0"
+pinned_rel_path = "tools/zipalign/bin/zipalign"
+system_paths = []
+version_args = ["--version"]
+normal_secs = 30
+
+[[tool]]
+name = "x86_64-w64-mingw32-g++"
+min_version = "12.0"
+pinned_rel_path = "tools/mingw-w64/bin/x86_64-w64-mingw32-g++"
+system_paths = ["/usr/bin/x86_64-w64-mingw32-g++", "/usr/local/bin/x86_64-w64-mingw32-g++", "/opt/homebrew/bin/x86_64-w64-mingw32-g++"]
+version_args = ["--version"]
+normal_secs = 60
+
+[[tool]]
+name = "i686-w64-mingw32-g++"
+min_version = "12.0"
+pinned_rel_path = "tools/mingw-w64/bin/i686-w64-mingw32-g++"
+system_paths = ["/usr/bin/i686-w64-mingw32-g++", "/usr/local/bin/i686-w64-mingw32-g++", "/opt/homebrew/bin/i686-w64-mingw32-g++"]
+version_args = ["--version"]
+normal_secs = 60

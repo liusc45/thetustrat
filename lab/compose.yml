@@ -1,0 +1,20 @@
+# Lab harness: build the image, then run
+#   docker compose -f lab/compose.yml run --rm lab cargo test -- --ignored --nocapture
+# Mounts the repo read-write so target/ caches survive between runs.
+services:
+  lab:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+    image: thetustrat-lab:local
+    network_mode: none
+    volumes:
+      - ..:/work
+      - cargo-cache:/usr/local/cargo/registry
+      - thetustrat-home:/thetustrat-home
+    working_dir: /work
+    command: cargo test -- --ignored --nocapture
+
+volumes:
+  cargo-cache:
+  thetustrat-home:

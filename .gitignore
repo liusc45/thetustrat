@@ -1,0 +1,8 @@
+/target
+/output
+/runs
+*.part
+.DS_Store
+reviews/*.log
+advisor/*.err
+advisor/relay*.txt

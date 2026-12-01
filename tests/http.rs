@@ -1,0 +1,166 @@
+#![cfg(feature = "http")]
+
+mod common;
+
+use std::sync::Arc;
+
+use axum::{
+    body::Body,
+    http::{header, Request, StatusCode},
+    Router,
+};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use common::home;
+use thetustrat::config::{Config, RunContext};
+use thetustrat::http::{router, AppState};
+
+fn app(token: Option<&str>) -> (Router, common::Home) {
+    let home = home();
+    let ctx = RunContext::new(&home.path, &Config::load(&home.path).unwrap()).unwrap();
+    let state = AppState {
+        ctx: Arc::new(ctx),
+        token: token.map(str::to_owned),
+    };
+    (router(state, "127.0.0.1:8787".parse().unwrap()), home)
+}
+
+async fn call(app: Router, request: Request<Body>) -> (StatusCode, Value) {
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
+fn get(path: &str) -> Request<Body> {
+    Request::get(path).body(Body::empty()).unwrap()
+}
+
+fn post(path: &str, value: Value) -> Request<Body> {
+    Request::post(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(value.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn health_is_public_information() {
+    let (app, _home) = app(None);
+    let (status, body) = call(app, get("/health")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["name"], "thetustrat");
+}
+
+#[tokio::test]
+async fn token_guards_every_route_when_configured() {
+    let (app, _home) = app(Some("secret"));
+    let (status, body) = call(app.clone(), get("/health")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["code"], "spec");
+
+    let authorized = Request::get("/health")
+        .header(header::AUTHORIZATION, "Bearer secret")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(call(app, authorized).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn payloads_mirror_the_route_table() {
+    let (app, _home) = app(None);
+    let (status, body) = call(app, get("/v1/payloads")).await;
+    assert_eq!(status, StatusCode::OK);
+    let routes: Vec<&str> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["route"].as_str().unwrap())
+        .collect();
+    assert_eq!(routes.len(), 11);
+    assert!(routes.contains(&"windows_x64_exe") && routes.contains(&"cmd_py"));
+}
+
+#[tokio::test]
+async fn unknown_fields_are_rejected() {
+    let (app, _home) = app(None);
+    let (status, _) = call(
+        app,
+        post(
+            "/v1/payload",
+            json!({"route": "web_php", "lhost": "h.example", "lport": 80, "extra_args": "-x"}),
+        ),
+    )
+    .await;
+    assert!(matches!(
+        status,
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+    ));
+}
+
+#[tokio::test]
+async fn listener_is_written_not_launched() {
+    let (app, home) = app(None);
+    let (status, body) = call(
+        app,
+        post(
+            "/v1/listener",
+            json!({"route": "web_php", "lhost": "10.0.0.5", "lport": 8080, "name": "api"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let rc = std::fs::read_to_string(body["path"].as_str().unwrap()).unwrap();
+    assert!(rc.contains("set LHOST 10.0.0.5\n") && rc.contains("set LPORT 8080\n"));
+    assert!(
+        !home.bin.exists(),
+        "msfconsole must never be spawned from HTTP"
+    );
+}
+
+#[tokio::test]
+async fn post_script_validates_before_writing() {
+    let (app, _home) = app(None);
+    let (status, body) = call(
+        app.clone(),
+        post("/v1/post", json!({"script": "privesc", "session": 2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["rc"]
+        .as_str()
+        .unwrap()
+        .contains("SESSION=2 Verbose=true"));
+
+    let (status, body) = call(app, post("/v1/post", json!({"script": "persist-bits"}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "spec");
+    assert!(body["reason"].as_str().unwrap().contains("--lhost"));
+}
+
+#[tokio::test]
+async fn generate_runs_the_stub_and_returns_the_verified_artifact() {
+    let (app, home) = app(None);
+    let blob = common::pe_blob(&home);
+    home.stub(&format!(
+        "while [ $# -gt 0 ]; do if [ \"$1\" = \"-o\" ]; then shift; /bin/cp {} \"$1\"; fi; shift; done",
+        blob.display()
+    ));
+    let (status, body) = call(
+        app,
+        post(
+            "/v1/payload",
+            json!({"route": "windows_x64_exe", "lhost": "10.0.0.5", "lport": 4444, "out": "shell.exe"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(
+        body["sha256"],
+        common::sha256(&std::fs::read(&blob).unwrap())
+    );
+    assert!(body["path"].as_str().unwrap().ends_with("shell.exe"));
+}

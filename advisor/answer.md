@@ -1,0 +1,3 @@
+No puedo imprimir una respuesta del advisor porque la herramienta falló y no debo reintentarla. No fabrico una respuesta.
+
+ADVISOR: not consulted — la herramienta `advisor` devolvió un error (`The advisor tool is unavailable. Do not try to use it again.`) en el primer y único intento permitido. Leí ambas revisiones en modo solo-lectura (`reviews/glm-arquitectura-mcp.md` y `reviews/agy-seguridad.md`) y tenía las tres dudas listas para enviar citando las secciones reales (runner único §1/§3.2 y process_group de GLM vs. kill de process group §1/§3 de agy; guardarraíles MCP §3 de agy y tools v1 §3 de GLM; Flutter como ruta primaria en Top-3 riesgo #1 de GLM), pero el canal hacia el advisor no está disponible en esta sesión.

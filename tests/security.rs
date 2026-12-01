@@ -133,6 +133,8 @@ fi"#,
         lport: 1234,
         encoder: None,
         out: Some("fixture.jar".into()),
+        injection: None,
+        profile: None,
     };
     for failure in [None, Some("fail-flutter"), Some("fail-sign")] {
         if let Some(name) = failure {

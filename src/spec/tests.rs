@@ -9,6 +9,8 @@ fn spec(route: RouteId, lhost: &str, lport: u16) -> PayloadSpec {
         lport,
         encoder: None,
         out: None,
+        injection: None,
+        profile: None,
     }
 }
 

@@ -91,7 +91,7 @@ async fn payloads_mirror_the_route_table() {
         .iter()
         .map(|row| row["route"].as_str().unwrap())
         .collect();
-    assert_eq!(routes.len(), 11);
+    assert_eq!(routes.len(), thetustrat::spec::RouteId::ALL.len());
     assert!(routes.contains(&"windows_x64_exe") && routes.contains(&"cmd_py"));
 }
 

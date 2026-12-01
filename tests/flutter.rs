@@ -361,7 +361,7 @@ async fn an_apk_without_the_payload_asset_is_rejected() {
 }
 
 #[tokio::test]
-async fn the_apktool_route_is_not_wired_yet() {
+async fn the_apktool_route_requires_the_apk_to_inject_into() {
     let home = Home::new();
     let ctx = context(&home);
     let spec = PayloadSpec {
@@ -370,12 +370,14 @@ async fn the_apktool_route_is_not_wired_yet() {
         lport: 4444,
         encoder: None,
         out: None,
+        injection: None,
+        profile: None,
     };
 
     let err = apk::build_carrier(&ctx, &spec, Via::Apktool, keystore(&home))
         .await
         .unwrap_err();
 
-    assert!(matches!(err, FatratError::Tool(_)), "{err}");
-    assert!(err.to_string().contains("Fase 2b"), "{err}");
+    assert!(matches!(err, FatratError::Spec { .. }), "{err}");
+    assert!(err.to_string().contains("--input <apk>"), "{err}");
 }

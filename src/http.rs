@@ -250,6 +250,8 @@ async fn generate(
         lport: params.lport,
         encoder: params.encoder,
         out: params.out,
+        injection: None,
+        profile: None,
     };
     Ok(Json(msfvenom::generate(&state.ctx, &spec, false).await?))
 }
@@ -362,6 +364,8 @@ async fn build_apk(
         lport: params.lport,
         encoder: None,
         out: params.out,
+        injection: None,
+        profile: None,
     };
     Ok(Json(
         apk::build_carrier(&state.ctx, &spec, Via::Flutter, keystore).await?,

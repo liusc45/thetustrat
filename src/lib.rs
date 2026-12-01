@@ -11,6 +11,8 @@ pub mod mmx;
 pub mod pump;
 
 pub mod apk;
+pub mod apktool;
+pub mod apkverify;
 pub mod config;
 pub mod cpp;
 pub mod doctor;

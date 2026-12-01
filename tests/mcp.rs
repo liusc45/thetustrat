@@ -107,7 +107,7 @@ async fn mcp_tools_in_memory() {
         .await
         .unwrap();
     let routes = json_text(&res).as_array().unwrap().len();
-    assert_eq!(routes, 11);
+    assert_eq!(routes, thetustrat::spec::RouteId::ALL.len());
 
     let args = json!({
         "route": "windows_x64_exe",

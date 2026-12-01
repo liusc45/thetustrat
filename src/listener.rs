@@ -26,6 +26,9 @@ pub struct ListenerSpec {
     pub lport: u16,
     #[serde(default)]
     pub exit_on_session: bool,
+    /// Malleable C2 profile shared with the payload (Metasploit 6.5+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<PathBuf>,
 }
 
 impl ListenerSpec {
@@ -35,6 +38,7 @@ impl ListenerSpec {
             lhost,
             lport,
             exit_on_session,
+            profile: None,
         }
     }
 
@@ -112,6 +116,11 @@ pub fn render_rc(spec: &ListenerSpec) -> Result<String, FatratError> {
                 lport => spec.lport,
                 // msfconsole wants lowercase true/false; minijinja renders bools Python-style.
                 exit_on_session => if spec.exit_on_session { "true" } else { "false" },
+                // The handler and the payload must point at the same profile file.
+                profile => match &spec.profile {
+                    Some(path) => format!("set MALLEABLEC2 {}\n", path.display()),
+                    None => String::new(),
+                },
             })
         })
         .map_err(template_error)

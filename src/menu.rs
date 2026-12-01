@@ -174,6 +174,9 @@ async fn interact() -> dialoguer::Result<()> {
                 out: None,
                 output_dir: None,
                 timeout: None,
+                template: None,
+                keep: false,
+                profile: None,
                 dry_run: dry_run()?,
             }),
             Entry::Listen => {
@@ -204,6 +207,7 @@ async fn interact() -> dialoguer::Result<()> {
                     dry_run: dry_run()?,
                     autorun,
                     rhosts,
+                    profile: None,
                 })
             }
             Entry::Post => {
@@ -265,6 +269,7 @@ async fn interact() -> dialoguer::Result<()> {
                 lhost: ask_lhost()?,
                 lport: ask_port()?,
                 via: Via::Flutter,
+                input: None,
                 keystore: file_path("Release keystore path")?,
                 ks_alias: Input::new()
                     .with_prompt("Key alias")

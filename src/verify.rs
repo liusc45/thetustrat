@@ -43,7 +43,7 @@ impl ArtifactKind {
             Self::Pe => "MZ header with PE\\0\\0 at e_lfanew",
             Self::Elf => "\\x7fELF magic",
             Self::Zip => "PK\\x03\\x04 magic",
-            Self::MachO => "Mach-O 64-bit magic (cf fa ed fe or fe ed fa cf)",
+            Self::MachO => "Mach-O magic (cf fa ed fe, ce fa ed fe, fe ed fa cf, fe ed fa ce)",
             Self::Text => "non-empty text",
         }
     }
@@ -56,6 +56,8 @@ impl ArtifactKind {
             Self::MachO => {
                 data.starts_with(&[0xcf, 0xfa, 0xed, 0xfe])
                     || data.starts_with(&[0xfe, 0xed, 0xfa, 0xcf])
+                    || data.starts_with(&[0xce, 0xfa, 0xed, 0xfe])
+                    || data.starts_with(&[0xfe, 0xed, 0xfa, 0xce])
             }
             Self::Pe => {
                 data.starts_with(b"MZ")

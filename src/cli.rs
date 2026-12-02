@@ -86,6 +86,75 @@ pub struct Inspected {
     pub verified: Verified,
     pub entropy: f64,
     pub pe: Option<PeHeader>,
+    pub elf: Option<ElfHeader>,
+    pub macho: Option<MachoHeader>,
+}
+
+pub struct ElfHeader {
+    pub bits: u8,
+    pub machine: u16,
+}
+
+impl ElfHeader {
+    pub fn arch(&self) -> &'static str {
+        match self.machine {
+            0x03 => "x86",
+            0x3e => "x86-64",
+            0x28 => "ARM",
+            0xb7 => "ARM64",
+            0xf3 => "RISC-V",
+            _ => "unknown",
+        }
+    }
+}
+
+pub struct MachoHeader {
+    pub bits: u8,
+    pub cputype: i32,
+}
+
+impl MachoHeader {
+    pub fn arch(&self) -> &'static str {
+        match self.cputype {
+            7 => "x86",
+            0x0100_0007 => "x86-64",
+            12 => "ARM",
+            0x0100_000c => "ARM64",
+            _ => "unknown",
+        }
+    }
+}
+
+fn elf_header(data: &[u8]) -> Option<ElfHeader> {
+    let bits = match data.get(4)? {
+        1 => 32,
+        2 => 64,
+        _ => return None,
+    };
+    let raw: [u8; 2] = data.get(18..20)?.try_into().ok()?;
+    // EI_DATA selects the byte order of e_machine.
+    let machine = match data.get(5)? {
+        2 => u16::from_be_bytes(raw),
+        _ => u16::from_le_bytes(raw),
+    };
+    Some(ElfHeader { bits, machine })
+}
+
+fn macho_header(data: &[u8]) -> Option<MachoHeader> {
+    let (bits, little) = match data.get(0..4)? {
+        [0xcf, 0xfa, 0xed, 0xfe] => (64, true),
+        [0xce, 0xfa, 0xed, 0xfe] => (32, true),
+        [0xfe, 0xed, 0xfa, 0xcf] => (64, false),
+        [0xfe, 0xed, 0xfa, 0xce] => (32, false),
+        _ => return None,
+    };
+    let raw: [u8; 4] = data.get(4..8)?.try_into().ok()?;
+    let cputype = if little {
+        i32::from_le_bytes(raw)
+    } else {
+        i32::from_be_bytes(raw)
+    };
+    Some(MachoHeader { bits, cputype })
 }
 
 pub struct PeHeader {
@@ -120,6 +189,20 @@ impl Inspected {
                 "arch": pe.arch(),
             });
         }
+        if let Some(elf) = &self.elf {
+            json["elf"] = json!({
+                "bits": elf.bits,
+                "machine": format!("{:#06x}", elf.machine),
+                "arch": elf.arch(),
+            });
+        }
+        if let Some(macho) = &self.macho {
+            json["macho"] = json!({
+                "bits": macho.bits,
+                "cputype": format!("{:#010x}", macho.cputype),
+                "arch": macho.arch(),
+            });
+        }
         json
     }
 }
@@ -138,6 +221,16 @@ pub fn inspect(path: &Path) -> Result<Inspected, FatratError> {
             }),
         _ => None,
     };
+    let elf = if kind == ArtifactKind::Elf {
+        elf_header(&data)
+    } else {
+        None
+    };
+    let macho = if kind == ArtifactKind::MachO {
+        macho_header(&data)
+    } else {
+        None
+    };
     Ok(Inspected {
         verified: verify::verify_bytes(&data, kind).map_err(|err| match err {
             FatratError::VerificationFailed {
@@ -153,6 +246,8 @@ pub fn inspect(path: &Path) -> Result<Inspected, FatratError> {
         kind,
         entropy,
         pe,
+        elf,
+        macho,
     })
 }
 
@@ -167,6 +262,8 @@ pub fn identify(data: &[u8]) -> ArtifactKind {
         ArtifactKind::Zip
     } else if data.starts_with(&[0xcf, 0xfa, 0xed, 0xfe])
         || data.starts_with(&[0xfe, 0xed, 0xfa, 0xcf])
+        || data.starts_with(&[0xce, 0xfa, 0xed, 0xfe])
+        || data.starts_with(&[0xfe, 0xed, 0xfa, 0xce])
     {
         ArtifactKind::MachO
     } else {
@@ -225,6 +322,22 @@ pub fn print_human(outcome: &Outcome) {
                     pe.offset,
                     pe.machine,
                     pe.arch()
+                );
+            }
+            if let Some(elf) = &inspected.elf {
+                println!(
+                    "elf {}-bit, machine {:#06x} ({})",
+                    elf.bits,
+                    elf.machine,
+                    elf.arch()
+                );
+            }
+            if let Some(macho) = &inspected.macho {
+                println!(
+                    "mach-o {}-bit, cputype {:#010x} ({})",
+                    macho.bits,
+                    macho.cputype,
+                    macho.arch()
                 );
             }
         }

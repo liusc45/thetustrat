@@ -132,10 +132,15 @@ impl ChainXorEncoder {
     }
 
     pub fn encode(&self, shellcode: &[u8]) -> Vec<u8> {
-        debug_assert_eq!(
+        // A hard contract, not a debug_assert: in release a different length would produce
+        // a blob that decodes to silently truncated data. Reusing the encoder with other
+        // bytes of the same length is fine (the seeds stay valid), and the build re-checks
+        // the badchars of whatever it emits.
+        assert_eq!(
             shellcode.len(),
             self.real_len,
-            "this encoder was planned for another input"
+            "ChainXorEncoder is planned for one input length; plan a new one with \
+             for_badchars/with_master_seed instead of reusing it"
         );
         let seed = self.master_seed.get();
         let padded = pad(shellcode);
@@ -452,6 +457,16 @@ mod tests {
             &input[256..],
             "other chunks are independent"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "planned for one input length")]
+    fn encoding_another_length_is_a_contract_violation_not_silent_truncation() {
+        let encoder =
+            ChainXorEncoder::with_master_seed(&[0x41, 0x42, 0x43], &[0x00], GOLDEN_MASTER).unwrap();
+        // 8 bytes pad to the same block as 3: without the assert the blob would decode to
+        // a silently truncated payload in release builds.
+        let _ = encoder.encode(&[0x41; 8]);
     }
 
     #[test]

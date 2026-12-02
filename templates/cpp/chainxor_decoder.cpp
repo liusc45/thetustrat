@@ -92,8 +92,10 @@ int main(int argc, char** argv) {
     std::FILE* file = std::fopen(argv[1], "rb");
     if (file == nullptr) return 2;
     const std::size_t read = std::fread(expected, 1, kRealLen, file);
+    // Exactly kRealLen bytes, not a prefix: one more byte in the file is a failure too.
+    const bool whole_file = read == kRealLen && std::fgetc(file) == EOF;
     std::fclose(file);
-    const bool ok = read == kRealLen && decode_chainxor_v2(out)
+    const bool ok = whole_file && decode_chainxor_v2(out)
         && std::memcmp(out, expected, kRealLen) == 0;
     std::printf(ok ? "chainxor selftest: ok\n" : "chainxor selftest: mismatch\n");
     std::free(expected);

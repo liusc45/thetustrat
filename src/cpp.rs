@@ -116,7 +116,7 @@ impl BuildSpec {
             template,
             encoder,
             out,
-            badchars: BADCHARS.to_vec(),
+            badchars: Vec::new(),
             seed: None,
         }
     }
@@ -154,6 +154,13 @@ impl BuildSpec {
         }
         if let Some(out) = &self.out {
             check_out_name(out)?;
+        }
+        if self.encoder.is_none() && !self.badchars.is_empty() {
+            return Err(spec_error(
+                "/badchars",
+                "badchars",
+                "--badchars needs --encoder mmx or chainxor; a raw copy cannot avoid bytes",
+            ));
         }
         Ok(())
     }
@@ -254,6 +261,9 @@ pub async fn build(
         .map(|arg| redact(&arg.to_string_lossy()))
         .collect();
     let path = ctx.out_dir.join(&name);
+    // A dry run takes every decision a real build takes (spec, input, encoding, self-check,
+    // badchars and template rendering); only the compiler and the publication are skipped.
+    let rendered = render(spec.template, &encode(spec, &input)?)?;
     if dry_run {
         return Ok(Artifact {
             path,
@@ -263,7 +273,6 @@ pub async fn build(
             sha256: None,
         });
     }
-    let rendered = render(spec.template, &encode(spec, &input)?)?;
     std::fs::write(&src, rendered)?;
     compile(ctx, spec.target, &args, &src, &staged).await?;
     let verified = verify::verify_or_retain(ctx, &staged, ArtifactKind::Pe)?;
@@ -328,7 +337,12 @@ fn encode(spec: &BuildSpec, input: &[u8]) -> Result<Encoded, FatratError> {
     let fail = |reason: String| spec_error("/shellcode", &format!("{real_len} bytes"), &reason);
     let padded_len = encoder::padded_len(real_len, 8)
         .ok_or_else(|| fail("input length overflows block alignment".into()))?;
-    let bad = BadCharSet::from_slice(&spec.badchars);
+    let badchars = if spec.badchars.is_empty() {
+        BADCHARS
+    } else {
+        spec.badchars.as_slice()
+    };
+    let bad = BadCharSet::from_slice(badchars);
     let encoded = match spec.encoder {
         None => Encoded {
             real_len,
@@ -337,9 +351,9 @@ fn encode(spec: &BuildSpec, input: &[u8]) -> Result<Encoded, FatratError> {
             data: input.to_vec(),
         },
         Some(EncoderKind::Mmx) => {
-            let enc = MmxEncoder::for_badchars(input, &spec.badchars).map_err(|e| match e {
+            let enc = MmxEncoder::for_badchars(input, badchars).map_err(|e| match e {
                 MmxError::EmptyInput => fail("empty file".into()),
-                MmxError::NoKeyFound => fail("no mmx key keeps the output free of 0x00".into()),
+                MmxError::NoKeyFound => fail(e.to_string()),
             })?;
             let data = enc.encode(input);
             let round_trip = enc
@@ -361,8 +375,8 @@ fn encode(spec: &BuildSpec, input: &[u8]) -> Result<Encoded, FatratError> {
         }
         Some(EncoderKind::ChainXor) => {
             let enc = match spec.seed {
-                Some(seed) => ChainXorEncoder::with_master_seed(input, &spec.badchars, seed),
-                None => ChainXorEncoder::for_badchars(input, &spec.badchars),
+                Some(seed) => ChainXorEncoder::with_master_seed(input, badchars, seed),
+                None => ChainXorEncoder::for_badchars(input, badchars),
             }
             .map_err(|e| fail(e.to_string()))?;
             let data = enc.encode(input);

@@ -141,6 +141,12 @@ fn encoder_targets_and_templates_stay_coherent() {
         BuildSpec::new(Target::WindowsX86Gnu, Some(EncoderKind::ChainXor), None).template,
         Template::ChainXorDecoder
     );
+    // --badchars without an encoder would be silently ignored: a raw copy cannot avoid bytes.
+    let mut raw = BuildSpec::new(Target::WindowsX64Gnu, None, None);
+    raw.badchars = vec![0x00, 0x0a];
+    assert!(
+        matches!(raw.validate(), Err(FatratError::Spec { ref field, .. }) if field == "/badchars")
+    );
     // --seed is chainxor-only: silently ignoring it would be a false success.
     let mut seeded = BuildSpec::new(Target::WindowsX64Gnu, None, None);
     seeded.seed = Some(7);
@@ -434,4 +440,25 @@ async fn chainxor_decoder_cpp_decodes_the_same_bytes_as_rust() {
             "the C++ decoder must reproduce the exact Rust input"
         );
     }
+}
+
+#[tokio::test]
+async fn dry_run_takes_the_same_decisions_as_a_real_build() {
+    let home = home();
+    gpp(&home, "i686-w64-mingw32-g++", &pe(0x014c, 0x10b));
+    let ctx = ctx(&home);
+    let shellcode = shellcode(&home, &[0x41, 0x42, 0x43]);
+    let mut spec = BuildSpec::new(Target::WindowsX86Gnu, Some(EncoderKind::ChainXor), None);
+    // A zero master seed is invalid: the dry run must say so, like a real build does.
+    spec.seed = Some(0);
+    let err = cpp::build(&ctx, &spec, &shellcode, true).await.unwrap_err();
+    assert!(
+        matches!(&err, FatratError::Spec { reason, .. } if reason.contains("non-zero")),
+        "{err}"
+    );
+    assert!(
+        !home.path.join("cpp-argv.txt").exists(),
+        "a dry run never invokes the compiler"
+    );
+    assert_eq!(fs::read_dir(&ctx.out_dir).unwrap().count(), 0);
 }

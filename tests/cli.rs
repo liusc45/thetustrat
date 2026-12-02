@@ -357,3 +357,43 @@ fn config_subcommand_prints_effective_config() {
     assert_eq!(json["timeouts"]["msfvenom"], 120);
     assert_eq!(json["timeouts"]["flutter"], 1800);
 }
+
+#[test]
+fn verify_reports_elf_and_macho_architecture() {
+    let home = home();
+
+    let mut elf = vec![0u8; 64];
+    elf[..4].copy_from_slice(b"\x7fELF");
+    elf[4] = 2; // ELFCLASS64
+    elf[5] = 1; // little endian
+    elf[18..20].copy_from_slice(&0x3e_u16.to_le_bytes());
+    let path = home.path.join("a.elf");
+    fs::write(&path, &elf).unwrap();
+    let (out, json) = home.json(&["verify", path.to_str().unwrap()]);
+    assert!(out.status.success());
+    assert_eq!(json["kind"], "ELF");
+    assert_eq!(json["elf"]["bits"], 64);
+    assert_eq!(json["elf"]["arch"], "x86-64");
+    assert_eq!(json["elf"]["machine"], "0x003e");
+
+    let mut macho = vec![0u8; 32];
+    macho[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+    macho[4..8].copy_from_slice(&0x0100_000c_i32.to_le_bytes());
+    let path = home.path.join("a.macho");
+    fs::write(&path, &macho).unwrap();
+    let (out, json) = home.json(&["verify", path.to_str().unwrap()]);
+    assert!(out.status.success());
+    assert_eq!(json["kind"], "MACHO");
+    assert_eq!(json["macho"]["bits"], 64);
+    assert_eq!(json["macho"]["arch"], "ARM64");
+
+    let mut macho32 = vec![0u8; 32];
+    macho32[..4].copy_from_slice(&[0xce, 0xfa, 0xed, 0xfe]);
+    macho32[4..8].copy_from_slice(&7_i32.to_le_bytes());
+    let path = home.path.join("a32.macho");
+    fs::write(&path, &macho32).unwrap();
+    let (_, json) = home.json(&["verify", path.to_str().unwrap()]);
+    assert_eq!(json["kind"], "MACHO");
+    assert_eq!(json["macho"]["bits"], 32);
+    assert_eq!(json["macho"]["arch"], "x86");
+}

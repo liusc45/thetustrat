@@ -76,12 +76,26 @@ fn success_publishes_a_verified_artifact_with_clean_env() {
         "{env}"
     );
     let bin_dir = fs::canonicalize(home.bin.parent().unwrap()).unwrap();
-    let expected_path = format!(
-        "PATH={}:{}\n",
+    let expected_prefix = format!(
+        "PATH={}:{}",
         bin_dir.display(),
         home.path.join("bin").display()
     );
-    assert!(env.contains(&expected_path), "{env}");
+    assert!(env.contains(&expected_prefix), "{env}");
+    // Only the pinned tool directory and the non-writable system directories are allowed.
+    let path_value = env
+        .lines()
+        .find_map(|line| line.strip_prefix("PATH="))
+        .expect("PATH in the child environment");
+    let entries: Vec<&str> = path_value.split(':').collect();
+    assert_eq!(entries[0], bin_dir.to_string_lossy());
+    assert_eq!(entries[1], home.path.join("bin").to_string_lossy());
+    for entry in &entries[2..] {
+        assert!(
+            ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].contains(entry),
+            "unexpected PATH entry {entry}"
+        );
+    }
 
     let cwd = PathBuf::from(home.read("cwd.txt").trim());
     assert!(

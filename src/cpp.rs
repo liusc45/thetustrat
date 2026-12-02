@@ -1,5 +1,4 @@
 use std::ffi::OsString;
-use std::io;
 use std::path::Path;
 
 use clap::ValueEnum;
@@ -7,6 +6,7 @@ use serde::Serialize;
 
 use crate::chainxor::{ChainXorEncoder, ChainXorError};
 use crate::config::RunContext;
+use crate::encoder::{self, BadCharSet, ByteEncoder};
 use crate::error::{redact, FatratError};
 use crate::exec;
 use crate::mmx::{MmxEncoder, MmxError};
@@ -289,15 +289,8 @@ async fn compile(
     }
 }
 
-fn publish(staged: &Path, final_path: &Path) -> io::Result<()> {
-    let name = final_path.file_name().unwrap_or_default();
-    let tmp = final_path.with_file_name(format!(".{}.thetustrat-partial", name.to_string_lossy()));
-    std::fs::copy(staged, &tmp)?;
-    if let Err(e) = std::fs::rename(&tmp, final_path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    Ok(())
+fn publish(staged: &Path, final_path: &Path) -> Result<(), FatratError> {
+    crate::publish::publish(staged, final_path)
 }
 
 struct Encoded {
@@ -309,9 +302,11 @@ struct Encoded {
 
 fn encode(encoder: Option<EncoderKind>, input: &[u8]) -> Result<Encoded, FatratError> {
     let real_len = input.len();
-    let padded_len = (real_len + 7) & !7;
     let fail = |reason: String| spec_error("/shellcode", &format!("{real_len} bytes"), &reason);
-    Ok(match encoder {
+    let padded_len = encoder::padded_len(real_len, 8)
+        .ok_or_else(|| fail("input length overflows block alignment".into()))?;
+    let bad = BadCharSet::from_slice(BADCHARS);
+    let encoded = match encoder {
         None => Encoded {
             real_len,
             padded_len: real_len,
@@ -323,13 +318,22 @@ fn encode(encoder: Option<EncoderKind>, input: &[u8]) -> Result<Encoded, FatratE
                 MmxError::EmptyInput => fail("empty file".into()),
                 MmxError::NoKeyFound => fail("no mmx key keeps the output free of 0x00".into()),
             })?;
-            let mut key = [0u8; 8];
-            key.copy_from_slice(&enc.encode(&[0; 8]));
+            let data = enc.encode(input);
+            let round_trip = enc
+                .decode_with_len(&data, real_len)
+                .map_err(|e| FatratError::Tool(format!("mmx self-check failed: {e}")))?;
+            if round_trip != input {
+                return Err(FatratError::Tool(
+                    "mmx self-check mismatch after encode".into(),
+                ));
+            }
+            let metrics = encoder::measure(enc.name(), input, &data, &bad);
+            tracing::debug!(?metrics, "encoded shellcode");
             Encoded {
                 real_len,
                 padded_len,
-                key,
-                data: enc.encode(input),
+                key: enc.key(),
+                data,
             }
         }
         Some(EncoderKind::ChainXor) => {
@@ -340,18 +344,31 @@ fn encode(encoder: Option<EncoderKind>, input: &[u8]) -> Result<Encoded, FatratE
             }
             let enc = ChainXorEncoder::for_badchars(input, BADCHARS).map_err(|e| match e {
                 ChainXorError::EmptyInput => fail("empty file".into()),
+                ChainXorError::ZeroSeed => fail(e.to_string()),
                 ChainXorError::NoSeedFound => {
                     fail("no chainxor seed keeps the output free of 0x00".into())
                 }
             })?;
+            let data = enc.encode(input);
+            let round_trip = enc
+                .decode_with_len(&data, real_len)
+                .map_err(|e| FatratError::Tool(format!("chainxor self-check failed: {e}")))?;
+            if round_trip != input {
+                return Err(FatratError::Tool(
+                    "chainxor self-check mismatch after encode".into(),
+                ));
+            }
+            let metrics = encoder::measure(enc.name(), input, &data, &bad);
+            tracing::debug!(?metrics, "encoded shellcode");
             Encoded {
                 real_len,
                 padded_len,
-                key: enc.seed().to_le_bytes(),
-                data: enc.encode(input),
+                key: enc.key_bytes(),
+                data,
             }
         }
-    })
+    };
+    Ok(encoded)
 }
 
 fn render(template: Template, encoded: &Encoded) -> Result<String, FatratError> {

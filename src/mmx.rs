@@ -11,23 +11,33 @@
 //   stub decodes all `padded_len` bytes in place, issues EMMS, and jumps to the
 //   start of the buffer.
 
-const BLOCK_LEN: usize = 8;
-const PADDING_BYTE: u8 = 0x90;
+use thiserror::Error;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+use crate::encoder::{self, BadCharSet, ByteEncoder, DecodeError};
+
+pub const BLOCK_LEN: usize = 8;
+pub const PADDING_BYTE: u8 = 0x90;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MmxEncoder {
     key: [u8; BLOCK_LEN],
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
 pub enum MmxError {
+    #[error("empty input")]
     EmptyInput,
+    #[error("no 8-byte key avoids all badchars")]
     NoKeyFound,
 }
 
 impl MmxEncoder {
+    pub const fn new(key: [u8; BLOCK_LEN]) -> Self {
+        Self { key }
+    }
+
     /// The 8-byte key the decoder stub needs; the contract is little-endian qword XOR.
-    pub fn key(&self) -> [u8; BLOCK_LEN] {
+    pub const fn key(&self) -> [u8; BLOCK_LEN] {
         self.key
     }
 
@@ -48,22 +58,52 @@ impl MmxEncoder {
         encoded
     }
 
+    /// Reverses `encode`, validating alignment and `real_len` against the contract.
+    pub fn decode(&self, encoded: &[u8], real_len: usize) -> Result<Vec<u8>, DecodeError> {
+        if !encoded.len().is_multiple_of(BLOCK_LEN) {
+            return Err(DecodeError::UnalignedPayload {
+                len: encoded.len(),
+                block_len: BLOCK_LEN,
+            });
+        }
+        let expected_padded =
+            encoder::padded_len(real_len, BLOCK_LEN).ok_or(DecodeError::InvalidLength {
+                real_len: real_len as u64,
+                padded_len: encoded.len() as u64,
+                payload_len: encoded.len(),
+            })?;
+        if real_len > encoded.len() || expected_padded != encoded.len() {
+            return Err(DecodeError::InvalidLength {
+                real_len: real_len as u64,
+                padded_len: expected_padded as u64,
+                payload_len: encoded.len(),
+            });
+        }
+        Ok(encoded
+            .iter()
+            .enumerate()
+            .take(real_len)
+            .map(|(index, byte)| byte ^ self.key[index % BLOCK_LEN])
+            .collect())
+    }
+
     pub fn for_badchars(shellcode: &[u8], badchars: &[u8]) -> Result<MmxEncoder, MmxError> {
         if shellcode.is_empty() {
             return Err(MmxError::EmptyInput);
         }
 
+        let bad = BadCharSet::from_slice(badchars);
         let mut key = [0_u8; BLOCK_LEN];
         let remainder = shellcode.len() % BLOCK_LEN;
 
         for (position, key_byte) in key.iter_mut().enumerate() {
             let has_padding = remainder != 0 && position >= remainder;
-            let candidate = (0_u8..=u8::MAX).find(|candidate| {
-                if badchars.contains(candidate) {
+            let candidate = (0_u8..=u8::MAX).find(|&candidate| {
+                if bad.contains(candidate) {
                     return false;
                 }
 
-                if has_padding && badchars.contains(&(PADDING_BYTE ^ candidate)) {
+                if has_padding && bad.contains(PADDING_BYTE ^ candidate) {
                     return false;
                 }
 
@@ -71,7 +111,7 @@ impl MmxEncoder {
                     .iter()
                     .skip(position)
                     .step_by(BLOCK_LEN)
-                    .all(|byte| !badchars.contains(&(byte ^ candidate)))
+                    .all(|&byte| !bad.contains(byte ^ candidate))
             });
 
             *key_byte = candidate.ok_or(MmxError::NoKeyFound)?;
@@ -81,26 +121,38 @@ impl MmxEncoder {
     }
 }
 
+impl ByteEncoder for MmxEncoder {
+    fn name(&self) -> &'static str {
+        "mmx"
+    }
+
+    fn key_bytes(&self) -> [u8; 8] {
+        self.key
+    }
+
+    fn encode(&self, input: &[u8]) -> Vec<u8> {
+        MmxEncoder::encode(self, input)
+    }
+
+    fn decode_with_len(&self, encoded: &[u8], real_len: usize) -> Result<Vec<u8>, DecodeError> {
+        MmxEncoder::decode(self, encoded, real_len)
+    }
+}
+
 const fn padded_len(real_len: usize) -> usize {
-    (real_len + (BLOCK_LEN - 1)) & !(BLOCK_LEN - 1)
+    match encoder::padded_len(real_len, BLOCK_LEN) {
+        Some(len) => len,
+        None => panic!("input length overflows block alignment"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn decode(encoded: &[u8], key: &[u8; BLOCK_LEN], real_len: usize) -> Vec<u8> {
-        encoded
-            .iter()
-            .enumerate()
-            .take(real_len)
-            .map(|(index, byte)| byte ^ key[index % BLOCK_LEN])
-            .collect()
-    }
-
     #[test]
     fn encoding_is_deterministic() {
-        let encoder = MmxEncoder { key: *b"12345678" };
+        let encoder = MmxEncoder::new(*b"12345678");
         let shellcode = b"deterministic input";
 
         assert_eq!(encoder.encode(shellcode), encoder.encode(shellcode));
@@ -108,17 +160,43 @@ mod tests {
 
     #[test]
     fn decode_recovers_original_input() {
-        let encoder = MmxEncoder {
-            key: [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe],
-        };
+        let encoder = MmxEncoder::new([0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe]);
 
         for real_len in 0..=33 {
             let shellcode: Vec<u8> = (0..real_len).map(|value| value as u8).collect();
             let encoded = encoder.encode(&shellcode);
 
             assert_eq!(encoded.len(), padded_len(real_len));
-            assert_eq!(decode(&encoded, &encoder.key, real_len), shellcode);
+            assert_eq!(encoder.decode(&encoded, real_len).unwrap(), shellcode);
         }
+    }
+
+    #[test]
+    fn decode_rejects_unaligned_and_mismatched_lengths() {
+        let encoder = MmxEncoder::new(*b"12345678");
+        assert_eq!(
+            encoder.decode(&[1, 2, 3], 3),
+            Err(DecodeError::UnalignedPayload {
+                len: 3,
+                block_len: BLOCK_LEN,
+            })
+        );
+        assert_eq!(
+            encoder.decode(&[0; 8], 9),
+            Err(DecodeError::InvalidLength {
+                real_len: 9,
+                padded_len: 16,
+                payload_len: 8,
+            })
+        );
+        assert_eq!(
+            encoder.decode(&[0; 16], 1),
+            Err(DecodeError::InvalidLength {
+                real_len: 1,
+                padded_len: 8,
+                payload_len: 16,
+            })
+        );
     }
 
     #[test]
@@ -130,9 +208,12 @@ mod tests {
         let encoder = MmxEncoder::for_badchars(&shellcode, &badchars).unwrap();
         let encoded = encoder.encode(&shellcode);
 
-        assert!(encoder.key.iter().all(|byte| !badchars.contains(byte)));
+        assert!(encoder.key().iter().all(|byte| !badchars.contains(byte)));
         assert!(encoded.iter().all(|byte| !badchars.contains(byte)));
-        assert_eq!(decode(&encoded, &encoder.key, shellcode.len()), shellcode);
+        assert_eq!(
+            encoder.decode(&encoded, shellcode.len()).unwrap(),
+            shellcode
+        );
     }
 
     #[test]
@@ -146,9 +227,7 @@ mod tests {
 
     #[test]
     fn pads_non_multiple_lengths_with_documented_byte() {
-        let encoder = MmxEncoder {
-            key: [0x5a; BLOCK_LEN],
-        };
+        let encoder = MmxEncoder::new([0x5a; BLOCK_LEN]);
 
         for real_len in [1, 7, 9, 15, 17] {
             let shellcode = vec![0x41; real_len];
@@ -157,22 +236,22 @@ mod tests {
 
             assert_eq!(encoded.len(), expected_len);
             for (index, byte) in encoded.iter().enumerate().skip(real_len) {
-                assert_eq!(*byte, PADDING_BYTE ^ encoder.key[index % BLOCK_LEN]);
+                assert_eq!(*byte, PADDING_BYTE ^ encoder.key()[index % BLOCK_LEN]);
             }
         }
     }
 
     #[test]
     fn empty_input_is_supported_by_encode_but_rejected_by_key_search() {
-        let encoder = MmxEncoder {
-            key: [0xaa; BLOCK_LEN],
-        };
+        let encoder = MmxEncoder::new([0xaa; BLOCK_LEN]);
 
         assert!(encoder.encode(&[]).is_empty());
+        assert_eq!(encoder.decode(&[], 0).unwrap(), Vec::<u8>::new());
         assert_eq!(
             MmxEncoder::for_badchars(&[], &[0x00]),
             Err(MmxError::EmptyInput)
         );
+        assert_eq!(MmxError::EmptyInput.to_string(), "empty input");
     }
 
     #[test]
@@ -183,6 +262,16 @@ mod tests {
             MmxEncoder::for_badchars(&[0x42], &badchars),
             Err(MmxError::NoKeyFound)
         );
+    }
+
+    #[test]
+    fn byte_encoder_trait_round_trips() {
+        let encoder = MmxEncoder::for_badchars(b"trait check", &[0x00]).unwrap();
+        let enc: &dyn ByteEncoder = &encoder;
+        let out = enc.encode(b"trait check");
+        assert_eq!(enc.name(), "mmx");
+        assert_eq!(enc.key_bytes(), encoder.key());
+        assert_eq!(enc.decode_with_len(&out, 11).unwrap(), b"trait check");
     }
 
     #[test]
@@ -200,11 +289,15 @@ mod tests {
             let shellcode: Vec<u8> = (0..real_len).map(|_| next() as u8).collect();
             let mut key = [0_u8; BLOCK_LEN];
             key.fill_with(|| next() as u8);
-            let encoder = MmxEncoder { key };
+            let encoder = MmxEncoder::new(key);
             let encoded = encoder.encode(&shellcode);
 
             assert_eq!(encoded.len(), padded_len(real_len), "case {case}");
-            assert_eq!(decode(&encoded, &key, real_len), shellcode, "case {case}");
+            assert_eq!(
+                encoder.decode(&encoded, real_len).unwrap(),
+                shellcode,
+                "case {case}"
+            );
         }
     }
 }

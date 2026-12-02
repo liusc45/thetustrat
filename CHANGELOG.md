@@ -3,6 +3,14 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Semantic versioning does not apply yet: the project is `0.x` and the interface may change without notice.
 
+## [Unreleased]
+
+### Changed
+
+- **License: GPL-3.0-only → MIT** (`LICENSE`, `Cargo.toml`, README badge and credits). All
+  `thetustrat` code is original, so no third-party copyleft applies; TheFatRat remains the
+  credited inspiration and keeps its own GPL-3.0 license.
+
 ## [0.1.0] - 2026-12-01
 
 First public release. Rust rewrite of the idea behind

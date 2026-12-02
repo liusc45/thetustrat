@@ -5,6 +5,7 @@
 ![Clippy](https://img.shields.io/badge/clippy-0%20warnings-brightgreen)
 ![Stage](https://img.shields.io/badge/Stage-v0.1.0-yellow)
 ![Legacy](https://img.shields.io/badge/Legacy-TheFatRat%20GPL--3.0-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 **An offensive-tooling orchestrator that fails fast with context, or ships a verified artifact. Never a false success.**
 
@@ -46,12 +47,12 @@ TheFatRat died of four things, and none of them was "not enough payloads":
 
 ## Installation
 
-Requirements: Rust 1.90+ (`rustup`). External tools are validated by `doctor`, not installed by the build.
+Requirements: Rust 1.90+ (`rustup`). External tools are validated by `doctor`, not installed by the build. Unlike TheFatRat’s root `setup.sh`, nothing touches the system package manager.
 
 ```bash
 git clone https://github.com/liusc45/thetustrat && cd thetustrat
-cargo build --release            # → target/release/thetustrat
-cargo test                       # 98 tests, no network, no real msfvenom
+./install.sh                     # cargo build --release → ~/.local/bin/thetustrat
+# or: cargo build --release && cargo test
 ```
 
 Then diagnose the environment (exit code 1 if anything is missing):
@@ -61,6 +62,8 @@ thetustrat doctor                    # presence + permissions + minimum version 
 thetustrat doctor --fix              # installs what tools.toml pins (SHA-256) or prints the exact command
 thetustrat doctor --tool msfvenom    # a single tool
 ```
+
+Optional lab boundary: copy `scope.example.toml` to `$THETUSTRAT_HOME/scope.toml` to restrict `LHOST`/`RHOSTS` to allowlisted CIDRs/domains.
 
 `THETUSTRAT_HOME` (default `~/.local/share/thetustrat`) holds the pinned toolchain, config and outputs. Nothing touches the system or asks for root.
 
@@ -232,10 +235,13 @@ Complementary to Metasploit's official MCP plugin (`load mcp`), which operates i
 
 ## Credits and license
 
-Original idea and flows: **TheFatRat** by Edo Maland ~ @screetsec (GPL-3.0) —
-see **[AUTHORS.md](AUTHORS.md)** for the full credit list, including the multi-agent contributors.
+**`thetustrat` is MIT-licensed** — see [LICENSE](LICENSE). All its code is new.
+
+Original idea and flows: **TheFatRat** by Edo Maland ~ @screetsec — see
+**[AUTHORS.md](AUTHORS.md)** for the full credit list, including the multi-agent contributors.
+TheFatRat itself is GPL-3.0: only the idea and the UX are credited here, no code is shared.
 The multi-agent plans and reviews behind this design live in `PLAN.md` and `reviews/`.
-Metasploit is a Rapid7 project; Flutter is a Google project. All `thetustrat` code is new.
+Metasploit is a Rapid7 project; Flutter is a Google project.
 
 ## Known gaps in v0.1.0 (read before an engagement)
 

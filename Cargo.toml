@@ -3,7 +3,7 @@ name = "thetustrat"
 version = "0.1.0"
 edition = "2021"
 description = "Offensive tooling orchestrator in Rust: verified msfvenom payloads, Flutter APK carrier, reproducible C++ builds, post-exploitation scripts, MCP (stdio + Streamable HTTP) and JSON API on axum. Authorized lab use only."
-license = "GPL-3.0-only"
+license = "MIT"
 repository = "https://github.com/liusc45/thetustrat"
 readme = "README.md"
 rust-version = "1.90"
@@ -28,7 +28,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 minijinja = { version = "3", default-features = false, features = ["macros"] }
 dialoguer = "0.12"
-ureq = { version = "2", default-features = false, features = ["native-tls"] }
 rmcp = { version = "3.12", optional = true, default-features = false, features = ["server", "transport-io", "macros", "client", "transport-async-rw", "transport-streamable-http-server"] }
 schemars = { version = "1.2", optional = true }
 axum = { version = "0.8", optional = true }
@@ -40,6 +39,14 @@ http = ["mcp", "dep:axum"]
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# rustls+ring on Linux: no OpenSSL headers needed on the lab host.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Native TLS on macOS/Windows keeps the Windows target free of the ring C toolchain.
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.29", features = ["signal", "user"] }

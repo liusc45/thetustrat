@@ -14,3 +14,5 @@ config.toml
 advisor/answer.md
 *.out
 .enola/
+.gradle/
+**/.gradle/

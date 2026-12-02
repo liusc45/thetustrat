@@ -3,7 +3,7 @@
 mod handlers;
 
 pub(crate) use handlers::{
-    apk_cmd, build_cmd, context, iocs_cmd, listen, payload, post_cmd, pump_cmd,
+    apk_cmd, audit_cmd, build_cmd, context, iocs_cmd, listen, payload, post_cmd, pump_cmd,
 };
 
 fn parse_badchar(value: &str) -> Result<u8, String> {
@@ -133,6 +133,28 @@ pub(crate) struct PostArgs {
     /// Print the rendered .rc without writing it
     #[arg(long)]
     pub(crate) dry_run: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct AuditArgs {
+    /// Lab ranges to inventory, comma-separated (must be inside scope.toml)
+    #[arg(long, value_delimiter = ',', required = true)]
+    pub(crate) cidr: Vec<String>,
+    /// Ports to probe, comma-separated
+    #[arg(long, value_delimiter = ',', default_value = "22,23,80,443,8080")]
+    pub(crate) ports: Vec<u16>,
+    /// Maximum number of hosts to inventory
+    #[arg(long, default_value_t = 256)]
+    pub(crate) max_hosts: usize,
+    /// Maximum simultaneous connections
+    #[arg(long, default_value_t = 32)]
+    pub(crate) max_connections: usize,
+    /// Connections per second
+    #[arg(long, default_value_t = 50)]
+    pub(crate) rate: usize,
+    /// Connection timeout in milliseconds
+    #[arg(long, default_value_t = 800)]
+    pub(crate) timeout_ms: u64,
 }
 
 #[derive(Args)]

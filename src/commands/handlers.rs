@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use thetustrat::apk::{self, KeystoreRef, Via};
 use thetustrat::apktool;
+use thetustrat::audit;
 use thetustrat::config::{Config, RunContext};
 use thetustrat::cpp::{self, BuildSpec};
 use thetustrat::error::FatratError;
@@ -13,10 +14,11 @@ use thetustrat::manifest::Manifest;
 use thetustrat::msfvenom::{self, Artifact};
 use thetustrat::post::{self, PostOptions};
 use thetustrat::pump;
+use thetustrat::scope::Scope;
 use thetustrat::spec::{self, Injection, PayloadSpec, RouteId};
-use thetustrat::verify::ArtifactKind;
+use thetustrat::verify::{self, ArtifactKind};
 
-use super::{ApkArgs, BuildArgs, IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs};
+use super::{ApkArgs, AuditArgs, BuildArgs, IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs};
 use crate::cli::{Outcome, Run};
 
 pub(crate) fn context(
@@ -162,6 +164,53 @@ pub(crate) async fn listen(args: &ListenArgs, home: &Path) -> Result<Outcome, Fa
     let mut run = recorded(ctx, manifest, artifact, &[listener::DEP]).await?;
     run.launched = launched;
     Ok(Outcome::Run(run))
+}
+
+/// Lab inventory audit: a scope-guarded exposure scan, reported as a manifest artifact.
+pub(crate) async fn audit_cmd(args: &AuditArgs, home: &Path) -> Result<Outcome, FatratError> {
+    let scope = Scope::load(home)?.ok_or_else(|| FatratError::Spec {
+        field: "/scope".into(),
+        value: String::new(),
+        reason: "no scope.toml: the audit refuses to run without a declared lab scope".into(),
+    })?;
+    let plan = audit::ScanPlan::build(
+        &args.cidr,
+        &args.ports,
+        args.max_hosts,
+        args.max_connections,
+        args.rate,
+        args.timeout_ms,
+    )?;
+    let findings = audit::scan(&plan, Some(&scope)).await?;
+    let report = json!({
+        "cidr": args.cidr,
+        "ports": args.ports,
+        "targets": plan.targets.len(),
+        "findings": findings,
+    });
+    let ctx = context(home, None, None)?;
+    let dir = ctx.out_dir.join("audit");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("report.json");
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&report)
+            .map_err(|e| FatratError::Tool(format!("serializing the audit report: {e}")))?,
+    )?;
+    let verified = verify::verify_artifact(&path, ArtifactKind::Text)?;
+    let artifact = Artifact {
+        path,
+        kind: ArtifactKind::Text,
+        argv: Vec::new(),
+        bytes: Some(verified.bytes),
+        sha256: Some(verified.sha256),
+    };
+    let manifest = Manifest::new(json!({
+        "audit": args.cidr,
+        "ports": args.ports,
+        "targets": plan.targets.len(),
+    }));
+    Ok(Outcome::Run(recorded(ctx, manifest, artifact, &[]).await?))
 }
 
 /// Read-only indicator surface: the presets, their YARA rule and their credential list.

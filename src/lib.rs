@@ -18,6 +18,7 @@ pub mod secret;
 pub mod apk;
 pub mod apktool;
 pub mod apkverify;
+pub mod audit;
 pub mod config;
 pub mod cpp;
 pub mod doctor;

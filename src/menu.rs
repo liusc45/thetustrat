@@ -15,7 +15,8 @@ use thetustrat::pump::DEFAULT_MAX_BYTES;
 use thetustrat::spec::{Lhost, RouteId};
 
 use crate::commands::{
-    ApkArgs, BuildArgs, IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs, VerifyArgs,
+    ApkArgs, AuditArgs, BuildArgs, IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs,
+    VerifyArgs,
 };
 use crate::{cli, Command};
 
@@ -30,6 +31,7 @@ enum Entry {
     Verify,
     Doctor,
     Iocs,
+    Audit,
     Config,
     Credits,
     Exit,
@@ -45,6 +47,7 @@ const ENTRIES: &[(&str, Entry)] = &[
     ("verify", Entry::Verify),
     ("doctor", Entry::Doctor),
     ("iocs", Entry::Iocs),
+    ("audit", Entry::Audit),
     ("config", Entry::Config),
     ("credits", Entry::Credits),
     ("exit", Entry::Exit),
@@ -322,6 +325,16 @@ async fn interact() -> dialoguer::Result<()> {
             Entry::Iocs => Command::Iocs(IocsArgs {
                 preset: None,
                 format: IocFormat::Json,
+            }),
+            Entry::Audit => Command::Audit(AuditArgs {
+                cidr: vec![Input::new()
+                    .with_prompt("Lab range to inventory (e.g. 10.0.0.0/30)")
+                    .interact_text()?],
+                ports: vec![22, 23, 80, 443, 8080],
+                max_hosts: 64,
+                max_connections: 8,
+                rate: 20,
+                timeout_ms: 800,
             }),
             Entry::Doctor => Command::Doctor {
                 fix: false,

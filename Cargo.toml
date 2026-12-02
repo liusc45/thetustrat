@@ -16,7 +16,7 @@ name = "thetustrat"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "process", "macros", "io-util", "time", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "process", "macros", "io-util", "time", "signal", "net", "sync"] }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -434,3 +434,49 @@ fn iocs_lists_the_presets_and_prints_their_artifacts() {
     assert_eq!(json["code"], "spec");
     assert_eq!(json["field"], "/preset");
 }
+
+#[test]
+fn audit_inventories_the_lab_scope_and_reports_the_evidence() {
+    use std::io::Write;
+
+    let home = home();
+    // A listener in the test process: the CLI connects to it and reads its banner.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.write_all(b"SSH-2.0-OpenSSH_9.6\r\n");
+        }
+    });
+    std::fs::write(
+        home.path.join("scope.toml"),
+        "allowed_cidrs = [\"127.0.0.0/8\"]\n",
+    )
+    .unwrap();
+
+    let (out, json) = home.json(&[
+        "audit",
+        "--cidr",
+        "127.0.0.1/32",
+        "--ports",
+        &port.to_string(),
+    ]);
+    assert!(out.status.success(), "{json}");
+    let report_path = json["artifact"]["path"].as_str().unwrap();
+    let report = std::fs::read_to_string(report_path).unwrap();
+    assert!(report.contains("SSH-2.0-OpenSSH_9.6"), "{report}");
+    assert!(report.contains("\"open\": true"), "{report}");
+    assert!(json["artifact"]["sha256"].is_string());
+    assert!(
+        json["manifest"].is_string(),
+        "the audit is traceable: {json}"
+    );
+}
+
+#[test]
+fn audit_refuses_to_run_without_a_declared_scope() {
+    let home = home();
+    let (out, json) = home.json(&["audit", "--cidr", "10.0.0.0/30"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json["field"], "/scope");
+}

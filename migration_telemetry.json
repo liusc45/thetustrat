@@ -1,0 +1,76 @@
+{
+  "project_name": "thetustrat (Mirai-derived capabilities)",
+  "legacy_language": "C (Mirai reference source, GPL-3.0)",
+  "user": "fer",
+  "model": "Kimi K3.1 Pro",
+  "source_url": "https://github.com/jgamblin/Mirai-Source-Code",
+  "scope_summary": "Scanner/report skeleton and string table ported to Rust, lab-scoped; bot, killer, loader, C2 and floods excluded",
+  "started_at_epoch": 1796174627.295687,
+  "completed_at": null,
+  "_active_bucket": null,
+  "_bucket_seconds": {
+    "discovery": 0.0,
+    "blueprint": 0.0,
+    "rewrite": 0.0,
+    "test_heal": 0.0,
+    "parity": 0.0,
+    "pgo_bench": 0.0
+  },
+  "story": {
+    "headline": "",
+    "intro": "",
+    "ch1_narrative": "",
+    "ch2_narrative": "",
+    "ch3_narrative": "",
+    "ch4_narrative": "",
+    "ch5_narrative": ""
+  },
+  "census": {
+    "before": {
+      "scanned": true,
+      "files": 12,
+      "code_loc": 1439,
+      "comment_loc": 299,
+      "comment_pct": 20.8,
+      "max_file_loc": 590,
+      "avg_file_loc": 145,
+      "files_under_400_pct": 83.3,
+      "doc_tests": 0,
+      "max_nesting_depth": 8,
+      "avg_fn_loc": 288,
+      "hazards_count": 555,
+      "latent_bugs_found": 0
+    },
+    "after": {
+      "scanned": false,
+      "files": 0,
+      "code_loc": 0,
+      "comment_loc": 0,
+      "comment_pct": null,
+      "max_file_loc": 0,
+      "avg_file_loc": 0,
+      "files_under_400_pct": null,
+      "doc_tests": 0,
+      "max_nesting_depth": null,
+      "avg_fn_loc": null,
+      "unsafe_blocks": null,
+      "forbid_unsafe": false,
+      "branch_coverage_pct": null,
+      "clippy_warnings": null
+    }
+  },
+  "opportunities": [],
+  "test_iterations": [],
+  "parity_iterations": [],
+  "benchmarks": [],
+  "time_buckets": [],
+  "scorecard": [],
+  "roi": {},
+  "spotlight": {
+    "explanation": "",
+    "legacy_file": "",
+    "legacy_code": "",
+    "rust_file": "",
+    "rust_code": ""
+  }
+}

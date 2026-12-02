@@ -91,16 +91,34 @@ pub(super) fn array_after(rendered: &str, marker: &str) -> Vec<u8> {
         .collect()
 }
 
-pub(super) fn chainxor_decode(seed: u64, data: &[u8]) -> Vec<u8> {
-    let (mut state, mut chain) = (seed, seed);
-    data.iter()
-        .map(|&cipher| {
-            state ^= state >> 12;
-            state ^= state << 25;
-            state ^= state >> 27;
-            let plain = cipher ^ state.wrapping_mul(0x2545_F491_4F6C_DD1D) as u8 ^ (chain as u8);
-            chain = (chain << 8) | u64::from(cipher);
-            plain
-        })
-        .collect()
+/// Independent v2 decoder, written from the format contract rather than shared with src:
+/// header + per-chunk u32 seeds, eight keystream bytes per PRNG output, 1-byte feedback.
+pub(super) fn chainxor_decode(blob: &[u8]) -> Vec<u8> {
+    let seed = u64::from_le_bytes(blob[16..24].try_into().unwrap());
+    let real_len = (u64::from_le_bytes(blob[0..8].try_into().unwrap()) ^ seed) as usize;
+    let padded = (real_len + 7) & !7;
+    let mut out = Vec::with_capacity(padded);
+    let mut at = 24;
+    for chunk_index in 0..padded.div_ceil(256) {
+        let chunk_seed = u32::from_le_bytes(blob[at..at + 4].try_into().unwrap());
+        at += 4;
+        let len = (padded - chunk_index * 256).min(256);
+        let mut state = u64::from(chunk_seed);
+        let mut prev = chunk_seed as u8;
+        let mut key = 0_u64;
+        for i in 0..len {
+            if i % 8 == 0 {
+                state ^= state >> 12;
+                state ^= state << 25;
+                state ^= state >> 27;
+                key = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
+            }
+            let cipher = blob[at + i];
+            out.push(cipher ^ (key >> (8 * (i % 8))) as u8 ^ prev);
+            prev = cipher;
+        }
+        at += len;
+    }
+    out.truncate(real_len);
+    out
 }

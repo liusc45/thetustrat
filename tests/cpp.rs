@@ -86,19 +86,27 @@ fn golden_argv_per_target() {
 }
 
 #[test]
-fn encoders_are_x86_only_and_templates_stay_coherent() {
+fn encoder_targets_and_templates_stay_coherent() {
     let (src, out) = (Path::new("/w/carrier.cpp"), Path::new("/w/out.exe"));
-    for encoder in [EncoderKind::Mmx, EncoderKind::ChainXor] {
-        for target in [Target::WindowsX64Gnu, Target::WindowsX64Msvc] {
-            let spec = BuildSpec::new(target, Some(encoder), None);
-            let err = spec.validate().unwrap_err();
-            assert!(
-                matches!(&err, FatratError::Spec { field, reason, .. }
-                    if field == "/encoder" && reason.contains("windows-x86-gnu") && reason.contains(encoder.name())),
-                "{err}"
-            );
-            assert!(cpp::to_argv(&spec, src, out).is_err());
-        }
+    for target in [Target::WindowsX64Gnu, Target::WindowsX64Msvc] {
+        let spec = BuildSpec::new(target, Some(EncoderKind::Mmx), None);
+        let err = spec.validate().unwrap_err();
+        assert!(
+            matches!(&err, FatratError::Spec { field, reason, .. }
+                if field == "/encoder" && reason.contains("windows-x86-gnu") && reason.contains("mmx")),
+            "{err}"
+        );
+        assert!(cpp::to_argv(&spec, src, out).is_err());
+    }
+    // chainxor is portable C++ (no inline asm): it also builds for the 64-bit targets.
+    for target in [
+        Target::WindowsX64Gnu,
+        Target::WindowsX64Msvc,
+        Target::WindowsX86Gnu,
+    ] {
+        assert!(BuildSpec::new(target, Some(EncoderKind::ChainXor), None)
+            .validate()
+            .is_ok());
     }
     for encoder in [None, Some(EncoderKind::ChainXor)] {
         let spec = BuildSpec {
@@ -106,6 +114,8 @@ fn encoders_are_x86_only_and_templates_stay_coherent() {
             template: Template::MmxDecoder,
             encoder,
             out: None,
+            badchars: vec![0x00],
+            seed: None,
         };
         let err = spec.validate().unwrap_err();
         assert!(
@@ -113,12 +123,29 @@ fn encoders_are_x86_only_and_templates_stay_coherent() {
             "{err}"
         );
     }
+    for encoder in [None, Some(EncoderKind::Mmx)] {
+        let spec = BuildSpec {
+            target: Target::WindowsX86Gnu,
+            template: Template::ChainXorDecoder,
+            encoder,
+            out: None,
+            badchars: vec![0x00],
+            seed: None,
+        };
+        assert!(spec.validate().is_err());
+    }
     let mmx = BuildSpec::new(Target::WindowsX86Gnu, Some(EncoderKind::Mmx), None);
     assert_eq!(mmx.template, Template::MmxDecoder);
     assert!(mmx.validate().is_ok());
     assert_eq!(
         BuildSpec::new(Target::WindowsX86Gnu, Some(EncoderKind::ChainXor), None).template,
-        Template::Carrier
+        Template::ChainXorDecoder
+    );
+    // --seed is chainxor-only: silently ignoring it would be a false success.
+    let mut seeded = BuildSpec::new(Target::WindowsX64Gnu, None, None);
+    seeded.seed = Some(7);
+    assert!(
+        matches!(seeded.validate(), Err(FatratError::Spec { ref field, .. }) if field == "/seed")
     );
     for out in ["../evil", "-x", "a/b", "sp ace", "x\n"] {
         let spec = BuildSpec::new(Target::WindowsX64Gnu, None, Some(out.into()));
@@ -220,27 +247,27 @@ async fn chainxor_build_embeds_the_contract_blob() {
     );
     let rendered = home.read("rendered.cpp");
     assert!(
-        rendered.contains("kRealLen = 13;") && rendered.contains("kPaddedLen = 16;"),
+        rendered.contains("kRealLen = 13;") && !rendered.contains("kPaddedLen"),
         "{rendered}"
     );
-    let data = array_after(&rendered, "kData[] = {");
-    assert_eq!(data.len(), 24 + 16);
-    assert_ne!(&data[24..], &raw[..]);
+    let data = array_after(&rendered, "kBlob[] = {");
+    assert_eq!(
+        data.len(),
+        24 + 4 + 16,
+        "header + one chunk seed + padded data"
+    );
     assert!(!data.contains(&0), "output must stay free of 0x00");
     let seed = u64::from_le_bytes(data[16..24].try_into().unwrap());
-    assert_eq!(array_after(&rendered, "kKey[8] = {"), seed.to_le_bytes());
     let header = (
         u64::from_le_bytes(data[0..8].try_into().unwrap()),
         u64::from_le_bytes(data[8..16].try_into().unwrap()),
     );
     assert_eq!(
         (header.0 ^ seed, header.1 ^ seed),
-        (13, 16),
-        "header carries the lengths xored with the seed"
+        (13, 2),
+        "header carries the real length and the format version, xored with the seed"
     );
-    let mut decoded = chainxor_decode(seed, &data[24..]);
-    decoded.truncate(13);
-    assert_eq!(decoded, raw, "{data:02x?} seed {seed:x}");
+    assert_eq!(chainxor_decode(&data), raw, "{data:02x?} seed {seed:x}");
 }
 
 #[tokio::test]
@@ -341,7 +368,6 @@ async fn bad_shellcode_files_are_spec_errors() {
     for (spec, path, reason) in [
         (&spec, home.path.join("missing.raw"), "cannot read file"),
         (&spec, shellcode(&home, &[]), "empty file"),
-        (&spec, home.path.join("missing.raw"), "cannot read file"),
     ] {
         let err = cpp::build(&ctx, spec, &path, false).await.unwrap_err();
         assert!(
@@ -350,16 +376,62 @@ async fn bad_shellcode_files_are_spec_errors() {
             "{err}"
         );
     }
+    // v2 removed the 2048-byte cap: a 4 KiB input builds and round-trips through the
+    // independent fixture decoder, with a badchar-free blob.
     let long = home.path.join("long.raw");
-    fs::write(&long, [0x41u8; 2049]).unwrap();
-    let err = cpp::build(&ctx, &x86, &long, false).await.unwrap_err();
-    assert!(
-        matches!(&err, FatratError::Spec { field, reason, .. }
-            if field == "/shellcode" && reason.contains("longer than 2048 bytes")),
-        "{err}"
-    );
-    assert!(
-        !home.path.join("cpp-argv.txt").exists(),
-        "compiler must not run"
-    );
+    fs::write(&long, [0x41u8; 4096]).unwrap();
+    cpp::build(&ctx, &x86, &long, false).await.unwrap();
+    let rendered = home.read("rendered.cpp");
+    let blob = array_after(&rendered, "kBlob[] = {");
+    assert!(!blob.contains(&0));
+    assert_eq!(chainxor_decode(&blob), vec![0x41u8; 4096]);
+}
+
+#[tokio::test]
+async fn chainxor_decoder_cpp_decodes_the_same_bytes_as_rust() {
+    // The template compiles as portable C++17 with -DCHAINXOR_SELFTEST: it decodes and
+    // compares against the original file. No Windows API and the payload never runs.
+    if std::process::Command::new("c++")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("skipping: no host c++ compiler available");
+        return;
+    }
+    let home = home();
+    gpp(&home, "i686-w64-mingw32-g++", &pe(0x014c, 0x10b));
+    let ctx = ctx(&home);
+    for (raw, seed) in [
+        (
+            (0..600)
+                .map(|i| ((i * 37 + 11) % 256) as u8)
+                .collect::<Vec<u8>>(),
+            None,
+        ),
+        (vec![0x41, 0x42, 0x43], Some(0x0101_0101_0101_0101)),
+    ] {
+        let shellcode = shellcode(&home, &raw);
+        let mut spec = BuildSpec::new(Target::WindowsX86Gnu, Some(EncoderKind::ChainXor), None);
+        spec.seed = seed;
+        cpp::build(&ctx, &spec, &shellcode, false).await.unwrap();
+
+        let rendered = home.path.join("rendered.cpp");
+        let binary = home.path.join("selftest");
+        let status = std::process::Command::new("c++")
+            .args(["-std=c++17", "-DCHAINXOR_SELFTEST", "-O1", "-o"])
+            .arg(&binary)
+            .arg(&rendered)
+            .status()
+            .unwrap();
+        assert!(status.success(), "the decoder template must compile");
+        let status = std::process::Command::new(&binary)
+            .arg(&shellcode)
+            .status()
+            .unwrap();
+        assert!(
+            status.success(),
+            "the C++ decoder must reproduce the exact Rust input"
+        );
+    }
 }

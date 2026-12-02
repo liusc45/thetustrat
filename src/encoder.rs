@@ -56,6 +56,8 @@ pub enum DecodeError {
     TruncatedHeader { expected: usize, actual: usize },
     #[error("header declares seed 0, which is invalid for xorshift64*")]
     ZeroSeed,
+    #[error("unsupported chainxor format version {found} (this build reads v2)")]
+    UnsupportedVersion { found: u64 },
     #[error("encoded payload length {len} is not a multiple of block size {block_len}")]
     UnalignedPayload { len: usize, block_len: usize },
     #[error(

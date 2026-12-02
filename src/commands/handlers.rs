@@ -269,7 +269,11 @@ fn pumped_name(input: &Path) -> PathBuf {
 }
 
 pub(crate) async fn build_cmd(args: &BuildArgs, home: &Path) -> Result<Outcome, FatratError> {
-    let spec = BuildSpec::new(args.target, args.encoder, args.out.clone());
+    let mut spec = BuildSpec::new(args.target, args.encoder, args.out.clone());
+    if !args.badchars.is_empty() {
+        spec.badchars = args.badchars.clone();
+    }
+    spec.seed = args.seed;
     let dep = cpp::deps(args.target)?;
     let manifest = Manifest::new(json!({
         "build": format!("{spec:?}"),

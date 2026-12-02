@@ -1,47 +1,35 @@
-// ChainXor encoder: XOR encadenado con difusión real entre bloques de 8 bytes.
+// ChainXor v2: one seed per chunk, so the badchar search cost no longer depends on the
+// payload length. v1 searched a single seed for the whole payload, whose success chance
+// ((256-k)/256)^n collapses with n; that cap is gone.
 //
-// Contrato de formato de salida (decoder stub de Fase 3 debe implementarlo):
-//   - Todo little-endian.
-//   - bytes 0..8   : real_len_enc   (u64)  - real_len XOR seed.
-//   - bytes 8..16  : padded_len_enc (u64)  - padded_len XOR seed.
-//   - bytes 16..24 : seed           (u64)  - semilla no nula del PRNG xorshift64*.
-//   - bytes 24..   : datos codificados     - exactamente padded_len bytes.
+// Format (all little-endian):
+//   bytes 0..8   : real_len XOR master_seed (u64)
+//   bytes 8..16  : FORMAT_VERSION XOR master_seed (u64)
+//   bytes 16..24 : master_seed (u64, never 0)
+//   then, per chunk of CHUNK_LEN bytes of the padded payload:
+//     chunk_seed (u32, never 0) followed by the encoded chunk bytes
+//   padded_len = real_len rounded up to BLOCK_LEN with 0x90 padding; the chunk count is
+//   ceil(padded_len / CHUNK_LEN). Every seed is chosen so that its own bytes and the whole
+//   serialized blob stay free of badchars, header and seed table included.
 //
-// El decoder recupera:
-//   real_len   = real_len_enc   XOR seed
-//   padded_len = padded_len_enc XOR seed
-//
-// La XOR con la semilla evita bytes de relleno (p.ej. 0x00) en la cabecera,
-// garantizando que la búsqueda de semilla puede hacerlos desaparecer de toda
-// la salida, metadatos incluidos.
-//
-// Padding: el shellcode original se rellena al final con 0x90 hasta un múltiplo
-// de 8 antes de codificar. real_len guarda la longitud sin padding.
-//
-// Algoritmo de codificación/decodificación (por bytes, agrupados en bloques
-// de 8):
-//   1. Inicializar PRNG xorshift64* con `seed` (siempre != 0).
-//   2. Inicializar registro `chain` de 64 bits con `seed`.
-//      `chain` siempre contiene los últimos 8 bytes cifrados producidos; al
-//      comenzar un bloque nuevo contiene el bloque cifrado anterior, con el
-//      byte más reciente en los 8 bits menos significativos.
-//   3. Para cada byte, incluidos los de padding:
-//        key_byte = (prng.next() como u8) XOR (chain como u8)
-//        cipher   = plain XOR key_byte
-//        chain    = (chain << 8) | cipher
-//   4. Al decodificar se aplica el mismo avance de PRNG y `chain`, usando el
-//      byte cifrado `c` en lugar de `plain`, y se trunca a real_len.
+// Per chunk: xorshift64* seeded with chunk_seed, eight keystream bytes per PRNG output,
+// and one byte of ciphertext feedback: c_i = p_i ^ key[i % 8] ^ c_{i-1}, with
+// c_-1 = chunk_seed as u8. Corrupting one ciphertext byte changes exactly two plaintext
+// bytes of that chunk; the other chunks are independent. This is obfuscation for the lab,
+// not confidentiality: the seeds travel inside the blob by design.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use thiserror::Error;
 
 use crate::encoder::{self, BadCharSet, ByteEncoder, DecodeError};
 
 pub const BLOCK_LEN: usize = 8;
+pub const CHUNK_LEN: usize = 256;
 pub const HEADER_LEN: usize = 24;
 pub const PADDING_BYTE: u8 = 0x90;
-const MAX_SEED_SEARCH: u64 = 1_000_000;
+pub const FORMAT_VERSION: u64 = 2;
+const MAX_SEED_SEARCH: u64 = 10_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
 pub enum ChainXorError {
@@ -49,56 +37,122 @@ pub enum ChainXorError {
     EmptyInput,
     #[error("seed must be non-zero (xorshift64* has a fixed point at 0)")]
     ZeroSeed,
+    #[error("the master seed cannot produce a badchar-free header; choose another seed")]
+    HeaderBadChars,
     #[error("no seed avoids all badchars within {MAX_SEED_SEARCH} attempts")]
     NoSeedFound,
+    #[error("chunk {chunk} needs more than {MAX_SEED_SEARCH} seeds to avoid the badchars")]
+    UnsatisfiableChunk { chunk: usize },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// An encoder already planned for one input: the seed search happened at construction,
+/// so `encode` is infallible and deterministic. Encoding a different input is a bug the
+/// decoder rejects loudly (its declared `real_len` would not match).
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChainXorEncoder {
-    seed: NonZeroU64,
+    master_seed: NonZeroU64,
+    real_len: usize,
+    chunk_seeds: Vec<NonZeroU32>,
 }
 
 impl ChainXorEncoder {
-    pub const fn new(seed: NonZeroU64) -> Self {
-        Self { seed }
+    pub fn for_badchars(shellcode: &[u8], badchars: &[u8]) -> Result<Self, ChainXorError> {
+        if shellcode.is_empty() {
+            return Err(ChainXorError::EmptyInput);
+        }
+        let bad = BadCharSet::from_slice(badchars);
+        let mut candidates = XorShift64Star::new(1);
+        for _ in 0..MAX_SEED_SEARCH {
+            let Some(master) = NonZeroU64::new(candidates.next()) else {
+                continue;
+            };
+            match Self::plan(shellcode, &bad, master) {
+                Ok(encoder) => return Ok(encoder),
+                Err(ChainXorError::HeaderBadChars) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ChainXorError::NoSeedFound)
     }
 
-    pub fn try_new(seed: u64) -> Result<Self, ChainXorError> {
-        NonZeroU64::new(seed)
-            .map(Self::new)
-            .ok_or(ChainXorError::ZeroSeed)
+    /// `--seed`: an exact master seed. Chunk seeds are still searched (that is what keeps
+    /// the blob clean), but an impossible header is reported instead of silently changed.
+    pub fn with_master_seed(
+        shellcode: &[u8],
+        badchars: &[u8],
+        master_seed: u64,
+    ) -> Result<Self, ChainXorError> {
+        if shellcode.is_empty() {
+            return Err(ChainXorError::EmptyInput);
+        }
+        let master = NonZeroU64::new(master_seed).ok_or(ChainXorError::ZeroSeed)?;
+        Self::plan(shellcode, &BadCharSet::from_slice(badchars), master)
     }
 
-    pub const fn seed(&self) -> u64 {
-        self.seed.get()
+    pub const fn master_seed(&self) -> NonZeroU64 {
+        self.master_seed
+    }
+
+    fn plan(
+        shellcode: &[u8],
+        bad: &BadCharSet,
+        master_seed: NonZeroU64,
+    ) -> Result<Self, ChainXorError> {
+        let seed = master_seed.get();
+        let real_len = shellcode.len() as u64;
+        for value in [seed, real_len ^ seed, FORMAT_VERSION ^ seed] {
+            if !bad.is_clean(&value.to_le_bytes()) {
+                return Err(ChainXorError::HeaderBadChars);
+            }
+        }
+        let padded = pad(shellcode);
+        let mut candidates = XorShift64Star::new(seed);
+        let mut chunk_seeds = Vec::with_capacity(padded.len().div_ceil(CHUNK_LEN));
+        for (index, chunk) in padded.chunks(CHUNK_LEN).enumerate() {
+            let mut found = None;
+            for _ in 0..MAX_SEED_SEARCH {
+                let Some(candidate) = NonZeroU32::new(candidates.next() as u32) else {
+                    continue;
+                };
+                if !bad.is_clean(&candidate.get().to_le_bytes()) {
+                    continue;
+                }
+                if chunk_bytes(chunk, candidate.get(), |cipher| !bad.contains(cipher)) {
+                    found = Some(candidate);
+                    break;
+                }
+            }
+            chunk_seeds.push(found.ok_or(ChainXorError::UnsatisfiableChunk { chunk: index })?);
+        }
+        Ok(Self {
+            master_seed,
+            real_len: shellcode.len(),
+            chunk_seeds,
+        })
     }
 
     pub fn encode(&self, shellcode: &[u8]) -> Vec<u8> {
-        let seed = self.seed.get();
-        let real_len = shellcode.len() as u64;
-        let padded_len = padded_len(shellcode.len()) as u64;
-
-        let mut output = Vec::with_capacity(HEADER_LEN + padded_len as usize);
-        output.extend_from_slice(&(real_len ^ seed).to_le_bytes());
-        output.extend_from_slice(&(padded_len ^ seed).to_le_bytes());
-        output.extend_from_slice(&seed.to_le_bytes());
-
-        let mut prng = XorShift64Star::new(seed);
-        let mut chain = seed;
-
-        for block in shellcode.chunks(BLOCK_LEN) {
-            for &byte in block {
-                output.push(encode_byte(&mut prng, &mut chain, byte));
-            }
-            for _ in block.len()..BLOCK_LEN {
-                output.push(encode_byte(&mut prng, &mut chain, PADDING_BYTE));
-            }
+        debug_assert_eq!(
+            shellcode.len(),
+            self.real_len,
+            "this encoder was planned for another input"
+        );
+        let seed = self.master_seed.get();
+        let padded = pad(shellcode);
+        let mut out = Vec::with_capacity(HEADER_LEN + self.chunk_seeds.len() * 4 + padded.len());
+        out.extend_from_slice(&(self.real_len as u64 ^ seed).to_le_bytes());
+        out.extend_from_slice(&(FORMAT_VERSION ^ seed).to_le_bytes());
+        out.extend_from_slice(&seed.to_le_bytes());
+        for (chunk, chunk_seed) in padded.chunks(CHUNK_LEN).zip(&self.chunk_seeds) {
+            out.extend_from_slice(&chunk_seed.get().to_le_bytes());
+            chunk_bytes(chunk, chunk_seed.get(), |cipher| {
+                out.push(cipher);
+                true
+            });
         }
-
-        output
+        out
     }
 
-    /// Validates the 24-byte self-describing header and decodes a ChainXor blob.
     pub fn decode(output: &[u8]) -> Result<Vec<u8>, DecodeError> {
         if output.len() < HEADER_LEN {
             return Err(DecodeError::TruncatedHeader {
@@ -106,91 +160,54 @@ impl ChainXorEncoder {
                 actual: output.len(),
             });
         }
-        let real_len_enc = u64::from_le_bytes(output[0..8].try_into().expect("8-byte slice"));
-        let padded_len_enc = u64::from_le_bytes(output[8..16].try_into().expect("8-byte slice"));
-        let seed = u64::from_le_bytes(output[16..24].try_into().expect("8-byte slice"));
+        let seed = read_u64(output, 16);
         if seed == 0 {
             return Err(DecodeError::ZeroSeed);
         }
-
-        let real_len = real_len_enc ^ seed;
-        let padded_len = padded_len_enc ^ seed;
-        let data = &output[HEADER_LEN..];
-
-        if !data.len().is_multiple_of(BLOCK_LEN) {
-            return Err(DecodeError::UnalignedPayload {
-                len: data.len(),
-                block_len: BLOCK_LEN,
-            });
+        let version = read_u64(output, 8) ^ seed;
+        if version != FORMAT_VERSION {
+            return Err(DecodeError::UnsupportedVersion { found: version });
         }
-        let real_usize = usize::try_from(real_len).ok();
-        let expected_padded = real_usize.and_then(|r| encoder::padded_len(r, BLOCK_LEN));
-        let valid_lengths = matches!(
-            (real_usize, expected_padded),
-            (Some(r), Some(expected))
-                if r <= data.len() && padded_len == data.len() as u64 && expected == data.len()
-        );
-        if !valid_lengths {
+        let real_len = read_u64(output, 0) ^ seed;
+        let real = usize::try_from(real_len).unwrap_or(usize::MAX);
+        let padded = encoder::padded_len(real, BLOCK_LEN);
+        let chunks = padded.map(|p| p.div_ceil(CHUNK_LEN));
+        let expected = chunks
+            .and_then(|c| c.checked_mul(4))
+            .and_then(|table| padded.and_then(|p| p.checked_add(table)))
+            .and_then(|body| body.checked_add(HEADER_LEN));
+        if expected != Some(output.len()) || real > output.len() {
             return Err(DecodeError::InvalidLength {
                 real_len,
-                padded_len,
-                payload_len: data.len(),
+                padded_len: padded.unwrap_or(0) as u64,
+                payload_len: output.len(),
             });
         }
-
-        let mut prng = XorShift64Star::new(seed);
-        let mut chain = seed;
-        let mut decoded = Vec::with_capacity(real_len as usize);
-
-        for &cipher in data {
-            let key_byte = (prng.next() as u8) ^ (chain as u8);
-            decoded.push(cipher ^ key_byte);
-            chain = (chain << 8) | u64::from(cipher);
+        let padded = padded.expect("length checked above");
+        let mut decoded = Vec::with_capacity(padded);
+        let mut at = HEADER_LEN;
+        for index in 0..chunks.expect("length checked above") {
+            let chunk_seed = read_u32(output, at);
+            at += 4;
+            if chunk_seed == 0 {
+                return Err(DecodeError::ZeroSeed);
+            }
+            let len = (padded - index * CHUNK_LEN).min(CHUNK_LEN);
+            let chunk = &output[at..at + len];
+            at += len;
+            let mut prng = XorShift64Star::new(u64::from(chunk_seed));
+            let mut prev = chunk_seed as u8;
+            let mut key = 0_u64;
+            for (i, &cipher) in chunk.iter().enumerate() {
+                if i % BLOCK_LEN == 0 {
+                    key = prng.next();
+                }
+                decoded.push(cipher ^ (key >> (8 * (i % BLOCK_LEN))) as u8 ^ prev);
+                prev = cipher;
+            }
         }
-
-        decoded.truncate(real_len as usize);
+        decoded.truncate(real);
         Ok(decoded)
-    }
-
-    pub fn for_badchars(shellcode: &[u8], badchars: &[u8]) -> Result<Self, ChainXorError> {
-        Self::for_badchars_from(shellcode, badchars, NonZeroU64::MIN)
-    }
-
-    /// Deterministic seed search starting from `start_seed` so experiments can
-    /// explore distinct reproducible seed spaces without global randomness.
-    pub fn for_badchars_from(
-        shellcode: &[u8],
-        badchars: &[u8],
-        start_seed: NonZeroU64,
-    ) -> Result<Self, ChainXorError> {
-        if shellcode.is_empty() {
-            return Err(ChainXorError::EmptyInput);
-        }
-
-        let bad = BadCharSet::from_slice(badchars);
-        let real_len = shellcode.len() as u64;
-        let padded_len = padded_len(shellcode.len()) as u64;
-        let mut candidate_rng = XorShift64Star::new(start_seed.get());
-
-        for _ in 0..MAX_SEED_SEARCH {
-            let Some(seed) = NonZeroU64::new(candidate_rng.next()) else {
-                continue;
-            };
-            let raw = seed.get();
-            if !bad.is_clean(&raw.to_le_bytes()) {
-                continue;
-            }
-            if !bad.is_clean(&(real_len ^ raw).to_le_bytes())
-                || !bad.is_clean(&(padded_len ^ raw).to_le_bytes())
-            {
-                continue;
-            }
-            if data_avoids_badchars(raw, shellcode, &bad) {
-                return Ok(Self::new(seed));
-            }
-        }
-
-        Err(ChainXorError::NoSeedFound)
     }
 }
 
@@ -200,7 +217,7 @@ impl ByteEncoder for ChainXorEncoder {
     }
 
     fn key_bytes(&self) -> [u8; 8] {
-        self.seed.get().to_le_bytes()
+        self.master_seed.get().to_le_bytes()
     }
 
     fn encode(&self, input: &[u8]) -> Vec<u8> {
@@ -213,11 +230,36 @@ impl ByteEncoder for ChainXorEncoder {
             return Err(DecodeError::InvalidLength {
                 real_len: real_len as u64,
                 padded_len: encoded.len().saturating_sub(HEADER_LEN) as u64,
-                payload_len: encoded.len().saturating_sub(HEADER_LEN),
+                payload_len: encoded.len(),
             });
         }
         Ok(decoded)
     }
+}
+
+/// Drives the per-chunk recurrence; `sink` returns false to stop early (badchar found).
+/// One place for the format: encoding and the seed search share it.
+fn chunk_bytes(chunk: &[u8], seed: u32, mut sink: impl FnMut(u8) -> bool) -> bool {
+    let mut prng = XorShift64Star::new(u64::from(seed));
+    let mut prev = seed as u8;
+    let mut key = 0_u64;
+    for (index, &plain) in chunk.iter().enumerate() {
+        if index % BLOCK_LEN == 0 {
+            key = prng.next();
+        }
+        let cipher = plain ^ (key >> (8 * (index % BLOCK_LEN))) as u8 ^ prev;
+        prev = cipher;
+        if !sink(cipher) {
+            return false;
+        }
+    }
+    true
+}
+
+fn pad(shellcode: &[u8]) -> Vec<u8> {
+    let mut padded = shellcode.to_vec();
+    padded.resize(padded_len(shellcode.len()), PADDING_BYTE);
+    padded
 }
 
 const fn padded_len(real_len: usize) -> usize {
@@ -227,31 +269,12 @@ const fn padded_len(real_len: usize) -> usize {
     }
 }
 
-fn data_avoids_badchars(seed: u64, shellcode: &[u8], bad: &BadCharSet) -> bool {
-    let mut prng = XorShift64Star::new(seed);
-    let mut chain = seed;
-
-    for block in shellcode.chunks(BLOCK_LEN) {
-        for &byte in block {
-            if bad.contains(encode_byte(&mut prng, &mut chain, byte)) {
-                return false;
-            }
-        }
-        for _ in block.len()..BLOCK_LEN {
-            if bad.contains(encode_byte(&mut prng, &mut chain, PADDING_BYTE)) {
-                return false;
-            }
-        }
-    }
-
-    true
+fn read_u64(data: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(data[at..at + 8].try_into().expect("8-byte slice"))
 }
 
-fn encode_byte(prng: &mut XorShift64Star, chain: &mut u64, plain: u8) -> u8 {
-    let key_byte = (prng.next() as u8) ^ (*chain as u8);
-    let cipher = plain ^ key_byte;
-    *chain = (*chain << 8) | u64::from(cipher);
-    cipher
+fn read_u32(data: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(data[at..at + 4].try_into().expect("4-byte slice"))
 }
 
 struct XorShift64Star {
@@ -275,262 +298,191 @@ impl XorShift64Star {
 mod tests {
     use super::*;
 
-    fn nz(value: u64) -> NonZeroU64 {
-        NonZeroU64::new(value).unwrap()
+    const GOLDEN_MASTER: u64 = 0x0101_0101_0101_0101;
+    // Produced by an independent Python model of the format spec, not by this Rust code,
+    // and reproduced by templates/cpp/chainxor_decoder.cpp in the differential test.
+    const GOLDEN_BLOB_HEX: &str =
+        "0201010101010101030101010101010101010101010101017b43de29d3854924a22c5f90";
+
+    fn varied(len: usize) -> Vec<u8> {
+        (0..len).map(|i| ((i * 37 + 11) % 256) as u8).collect()
     }
 
     #[test]
-    fn zero_seed_is_rejected() {
-        assert_eq!(ChainXorEncoder::try_new(0), Err(ChainXorError::ZeroSeed));
-        assert!(ChainXorError::ZeroSeed.to_string().contains("non-zero"));
+    fn golden_vector_matches_the_independent_model() {
+        let encoder =
+            ChainXorEncoder::with_master_seed(&[0x41, 0x42, 0x43], &[0x00], GOLDEN_MASTER).unwrap();
+        let blob = encoder.encode(&[0x41, 0x42, 0x43]);
+        assert_eq!(hex(&blob), GOLDEN_BLOB_HEX);
+        assert_eq!(
+            ChainXorEncoder::decode(&blob).unwrap(),
+            vec![0x41, 0x42, 0x43]
+        );
+        assert!(!blob.contains(&0x00));
     }
 
     #[test]
-    fn encoding_is_deterministic() {
-        let encoder = ChainXorEncoder::new(nz(0x1234_5678_9abc_def0));
-        let shellcode = b"deterministic input";
-
-        assert_eq!(encoder.encode(shellcode), encoder.encode(shellcode));
-    }
-
-    #[test]
-    fn decode_recovers_original_input() {
-        let encoder = ChainXorEncoder::new(nz(0xdead_beef_cafe_babe));
-
-        for real_len in 0..=50 {
-            let shellcode: Vec<u8> = (0..real_len).map(|value| value as u8).collect();
-            let encoded = encoder.encode(&shellcode);
-
-            assert_eq!(encoded.len(), HEADER_LEN + padded_len(real_len));
-            assert_eq!(ChainXorEncoder::decode(&encoded).unwrap(), shellcode);
+    fn round_trip_across_chunk_boundaries() {
+        for len in (1..=40).chain([255, 256, 257, 511, 512, 1024, 4096]) {
+            let input = varied(len);
+            let blob = ChainXorEncoder::for_badchars(&input, &[0x00])
+                .unwrap()
+                .encode(&input);
+            assert_eq!(ChainXorEncoder::decode(&blob).unwrap(), input, "len {len}");
+            assert!(!blob.contains(&0x00), "len {len}");
         }
     }
 
     #[test]
-    fn decode_rejects_corrupt_or_truncated_buffers() {
-        assert_eq!(
-            ChainXorEncoder::decode(&[0u8; 10]),
-            Err(DecodeError::TruncatedHeader {
-                expected: HEADER_LEN,
-                actual: 10,
-            })
-        );
-        // 24 zero bytes => seed == 0
-        assert_eq!(
-            ChainXorEncoder::decode(&[0u8; HEADER_LEN]),
-            Err(DecodeError::ZeroSeed)
-        );
-        // Valid header, unaligned payload
-        let mut bad = ChainXorEncoder::new(nz(42)).encode(b"hello");
-        bad.push(0xaa);
-        assert_eq!(
-            ChainXorEncoder::decode(&bad),
-            Err(DecodeError::UnalignedPayload {
-                len: 9,
-                block_len: BLOCK_LEN,
-            })
-        );
-        // Valid header with real_len corrupted past payload length
-        let mut corrupt = ChainXorEncoder::new(nz(42)).encode(b"hello");
-        corrupt[0..8].copy_from_slice(&(999u64 ^ 42).to_le_bytes());
-        assert!(matches!(
-            ChainXorEncoder::decode(&corrupt),
-            Err(DecodeError::InvalidLength { .. })
-        ));
-    }
-
-    #[test]
-    fn different_seeds_produce_different_outputs() {
-        let shellcode = b"same input produces different outputs";
-        let first = ChainXorEncoder::new(nz(1)).encode(shellcode);
-        let second = ChainXorEncoder::new(nz(2)).encode(shellcode);
-
-        assert_ne!(first, second);
-    }
-
-    #[test]
-    fn diffusion_cascades_through_following_bytes() {
-        let seed = nz(0xb105_f00d_1234_5678);
-        let mut rng = test_rng(0x4d59_5df4_d0f3_3173);
-        let mut total_ratio = 0.0_f64;
-        let mut samples = 0_usize;
-
-        for _ in 0..32 {
-            let len = 64;
-            let original: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
-            let encoded = ChainXorEncoder::new(seed).encode(&original);
-            let data = &encoded[HEADER_LEN..];
-
-            for position in 0..len {
-                let mut modified = original.clone();
-                modified[position] ^= 0x01;
-
-                let encoded_modified = ChainXorEncoder::new(seed).encode(&modified);
-                let modified_data = &encoded_modified[HEADER_LEN..];
-
-                let following = len - position - 1;
-                if following == 0 {
-                    continue;
-                }
-
-                let differences = (position + 1..len)
-                    .filter(|&i| data[i] != modified_data[i])
-                    .count();
-                total_ratio += differences as f64 / following as f64;
-                samples += 1;
-            }
-        }
-
-        assert!(
-            total_ratio / samples as f64 >= 0.5,
-            "average diffusion below 50%: {}",
-            total_ratio / samples as f64
-        );
-    }
-
-    #[test]
-    fn output_and_metadata_avoid_badchars() {
-        let shellcode = [
-            0x00, 0x11, 0x00, 0x22, 0x33, 0x00, 0x44, 0x55, 0x66, 0x00, 0x77, 0x88, 0x00, 0x99,
-        ];
+    fn large_inputs_with_several_badchars_are_now_feasible() {
+        let input = varied(4096);
         let badchars = [0x00, 0x0a, 0x0d, 0xff];
-        let encoder = ChainXorEncoder::for_badchars(&shellcode, &badchars).unwrap();
-        let encoded = encoder.encode(&shellcode);
-
-        assert!(encoded.iter().all(|byte| !badchars.contains(byte)));
-        assert!(encoder
-            .seed()
-            .to_le_bytes()
-            .iter()
-            .all(|byte| !badchars.contains(byte)));
-        assert_eq!(ChainXorEncoder::decode(&encoded).unwrap(), shellcode);
+        let blob = ChainXorEncoder::for_badchars(&input, &badchars)
+            .unwrap()
+            .encode(&input);
+        assert_eq!(ChainXorEncoder::decode(&blob).unwrap(), input);
+        assert!(blob.iter().all(|b| !badchars.contains(b)));
+        // 16 chunks: 24-byte header + 4 bytes of seed per chunk.
+        assert_eq!(blob.len(), 4096 + HEADER_LEN + 16 * 4);
     }
 
     #[test]
-    fn custom_start_seed_explores_distinct_reproducible_seed() {
-        let shellcode = b"seed space check";
-        let a = ChainXorEncoder::for_badchars_from(shellcode, &[0x00], nz(1)).unwrap();
-        let b = ChainXorEncoder::for_badchars_from(shellcode, &[0x00], nz(999)).unwrap();
-        let b_again = ChainXorEncoder::for_badchars_from(shellcode, &[0x00], nz(999)).unwrap();
-        assert_eq!(b, b_again);
-        assert_ne!(a.seed(), b.seed());
-        assert_eq!(
-            ChainXorEncoder::decode(&b.encode(shellcode)).unwrap(),
-            shellcode
-        );
+    fn same_seed_reproduces_and_another_seed_changes_the_blob() {
+        let input = varied(600);
+        let a = ChainXorEncoder::with_master_seed(&input, &[0x00], GOLDEN_MASTER).unwrap();
+        let b = ChainXorEncoder::with_master_seed(&input, &[0x00], GOLDEN_MASTER).unwrap();
+        assert_eq!(a.encode(&input), b.encode(&input));
+        let c = ChainXorEncoder::with_master_seed(&input, &[0x00], 0x0303_0303_0303_0303).unwrap();
+        assert_ne!(a.encode(&input), c.encode(&input));
     }
 
     #[test]
-    fn non_block_lengths_round_trip() {
-        let encoder = ChainXorEncoder::new(nz(0x00ff_aabb_ccdd_ee11));
-
-        for real_len in [1, 7, 9, 15, 17, 23, 31] {
-            let shellcode = vec![0x41; real_len];
-            let encoded = encoder.encode(&shellcode);
-            let padded_enc = u64::from_le_bytes(encoded[8..16].try_into().unwrap());
-            let seed = u64::from_le_bytes(encoded[16..24].try_into().unwrap());
-            let padded = (padded_enc ^ seed) as usize;
-
-            assert_eq!(padded, padded_len(real_len));
-            assert_eq!(encoded.len(), HEADER_LEN + padded);
-            assert_eq!(ChainXorEncoder::decode(&encoded).unwrap(), shellcode);
-        }
-    }
-
-    #[test]
-    fn empty_input_header_decodes_to_empty() {
-        let encoder = ChainXorEncoder::new(nz(0x1234_5678_9abc_def0));
-        let encoded = encoder.encode(&[]);
-
-        assert_eq!(encoded.len(), HEADER_LEN);
-        assert_eq!(
-            u64::from_le_bytes(encoded[0..8].try_into().unwrap()) ^ encoder.seed(),
-            0
-        );
-        assert_eq!(
-            u64::from_le_bytes(encoded[8..16].try_into().unwrap()) ^ encoder.seed(),
-            0
-        );
-        assert_eq!(ChainXorEncoder::decode(&encoded).unwrap(), Vec::<u8>::new());
-    }
-
-    #[test]
-    fn empty_input_rejected_by_badchar_search() {
+    fn constructors_reject_empty_and_zero_seed() {
         assert_eq!(
             ChainXorEncoder::for_badchars(&[], &[0x00]),
             Err(ChainXorError::EmptyInput)
         );
+        assert_eq!(
+            ChainXorEncoder::with_master_seed(&[1], &[0x00], 0),
+            Err(ChainXorError::ZeroSeed)
+        );
     }
 
     #[test]
-    fn reports_when_no_seed_can_satisfy_badchars() {
-        let badchars: Vec<u8> = (0_u8..=u8::MAX).collect();
-
+    fn a_master_seed_with_badchar_bytes_is_reported() {
+        // Seed 1 serializes with zero bytes, so no header can be 0x00-free.
         assert_eq!(
-            ChainXorEncoder::for_badchars(&[0x42], &badchars),
+            ChainXorEncoder::with_master_seed(&[0x41], &[0x00], 1),
+            Err(ChainXorError::HeaderBadChars)
+        );
+    }
+
+    #[test]
+    fn an_unsatisfiable_badchar_set_is_a_typed_error() {
+        let all: Vec<u8> = (0..=u8::MAX).collect();
+        assert_eq!(
+            ChainXorEncoder::for_badchars(&[0x42], &all),
             Err(ChainXorError::NoSeedFound)
         );
     }
 
     #[test]
-    fn badchar_search_is_deterministic() {
-        let shellcode = b"same input produces the same seed";
-        let badchars = [0x00, 0x0a];
-        let first = ChainXorEncoder::for_badchars(shellcode, &badchars).unwrap();
-        let second = ChainXorEncoder::for_badchars(shellcode, &badchars).unwrap();
-
-        assert_eq!(first, second);
+    fn decode_rejects_malformed_blobs() {
+        assert_eq!(
+            ChainXorEncoder::decode(&[0u8; 10]),
+            Err(DecodeError::TruncatedHeader {
+                expected: HEADER_LEN,
+                actual: 10
+            })
+        );
+        assert_eq!(
+            ChainXorEncoder::decode(&[0u8; HEADER_LEN]),
+            Err(DecodeError::ZeroSeed)
+        );
+        let blob = ChainXorEncoder::with_master_seed(&[0x41, 0x42, 0x43], &[0x00], GOLDEN_MASTER)
+            .unwrap()
+            .encode(&[0x41, 0x42, 0x43]);
+        let mut wrong_version = blob.clone();
+        wrong_version[8..16].copy_from_slice(&(3_u64 ^ GOLDEN_MASTER).to_le_bytes());
+        assert_eq!(
+            ChainXorEncoder::decode(&wrong_version),
+            Err(DecodeError::UnsupportedVersion { found: 3 })
+        );
+        let mut trailing = blob.clone();
+        trailing.push(0xaa);
+        assert!(matches!(
+            ChainXorEncoder::decode(&trailing),
+            Err(DecodeError::InvalidLength { .. })
+        ));
+        let mut zero_chunk = blob.clone();
+        zero_chunk[24..28].copy_from_slice(&0_u32.to_le_bytes());
+        assert_eq!(
+            ChainXorEncoder::decode(&zero_chunk),
+            Err(DecodeError::ZeroSeed)
+        );
+        let mut bad_len = blob;
+        bad_len[0..8].copy_from_slice(&(999_u64 ^ GOLDEN_MASTER).to_le_bytes());
+        assert!(matches!(
+            ChainXorEncoder::decode(&bad_len),
+            Err(DecodeError::InvalidLength { .. })
+        ));
     }
 
     #[test]
-    fn byte_encoder_trait_round_trips_and_checks_len() {
+    fn one_corrupt_ciphertext_byte_changes_two_plaintext_bytes() {
+        let blob = ChainXorEncoder::with_master_seed(&[0x41, 0x42, 0x43], &[0x00], GOLDEN_MASTER)
+            .unwrap()
+            .encode(&[0x41, 0x42, 0x43]);
+        let mut corrupt = blob.clone();
+        corrupt[HEADER_LEN + 4] ^= 0x01;
+        let decoded = ChainXorEncoder::decode(&corrupt).unwrap();
+        assert_ne!(decoded[0], 0x41);
+        assert_ne!(decoded[1], 0x42);
+        assert_eq!(decoded[2], 0x43, "the corruption stops after one byte");
+
+        let input = varied(600);
+        let blob = ChainXorEncoder::for_badchars(&input, &[0x00])
+            .unwrap()
+            .encode(&input);
+        let mut corrupt = blob.clone();
+        corrupt[HEADER_LEN + 4] ^= 0x01;
+        let decoded = ChainXorEncoder::decode(&corrupt).unwrap();
+        assert_eq!(
+            &decoded[256..],
+            &input[256..],
+            "other chunks are independent"
+        );
+    }
+
+    #[test]
+    fn byte_encoder_trait_round_trips() {
         let encoder = ChainXorEncoder::for_badchars(b"trait check", &[0x00]).unwrap();
         let enc: &dyn ByteEncoder = &encoder;
         let out = enc.encode(b"trait check");
         assert_eq!(enc.name(), "chainxor");
-        assert_eq!(enc.key_bytes(), encoder.seed().to_le_bytes());
+        assert_eq!(enc.key_bytes(), encoder.master_seed().get().to_le_bytes());
         assert_eq!(enc.decode_with_len(&out, 11).unwrap(), b"trait check");
         assert!(enc.decode_with_len(&out, 10).is_err());
     }
 
     #[test]
     fn varied_inputs_round_trip_without_external_crates() {
-        let mut rng = test_rng(0x4d59_5df4_d0f3_3173);
-
-        for case in 0..128 {
-            let real_len = (rng.next() % 257) as usize;
-            let shellcode: Vec<u8> = (0..real_len).map(|_| rng.next() as u8).collect();
-            let seed = nz(rng.next().max(1));
-            let encoder = ChainXorEncoder::new(seed);
-            let encoded = encoder.encode(&shellcode);
-
+        let mut rng = XorShift64Star::new(0x4d59_5df4_d0f3_3173);
+        for case in 0..64 {
+            let len = 1 + (rng.next() % 699) as usize;
+            let input: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
+            let blob = ChainXorEncoder::for_badchars(&input, &[0x00])
+                .unwrap()
+                .encode(&input);
             assert_eq!(
-                encoded.len(),
-                HEADER_LEN + padded_len(real_len),
-                "case {case}"
-            );
-            assert_eq!(
-                ChainXorEncoder::decode(&encoded).unwrap(),
-                shellcode,
+                ChainXorEncoder::decode(&blob).unwrap(),
+                input,
                 "case {case}"
             );
         }
     }
 
-    struct TestRng {
-        state: u64,
-    }
-
-    impl TestRng {
-        fn next(&mut self) -> u64 {
-            self.state ^= self.state << 13;
-            self.state ^= self.state >> 7;
-            self.state ^= self.state << 17;
-            self.state
-        }
-    }
-
-    fn test_rng(seed: u64) -> TestRng {
-        TestRng { state: seed }
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 }

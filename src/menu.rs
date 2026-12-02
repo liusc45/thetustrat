@@ -281,6 +281,8 @@ async fn interact() -> dialoguer::Result<()> {
                     target,
                     shellcode: file_path("Raw input file")?,
                     encoder,
+                    badchars: Vec::new(),
+                    seed: None,
                     out: None,
                     output_dir: None,
                     timeout: None,

@@ -4,6 +4,19 @@ mod handlers;
 
 pub(crate) use handlers::{apk_cmd, build_cmd, context, listen, payload, post_cmd, pump_cmd};
 
+fn parse_badchar(value: &str) -> Result<u8, String> {
+    let trimmed = value.trim();
+    let digits = trimmed.strip_prefix("0x").unwrap_or(trimmed);
+    u8::from_str_radix(digits, 16).map_err(|_| format!("bad hex byte {value:?}"))
+}
+
+fn parse_seed(value: &str) -> Result<u64, String> {
+    match value.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).map_err(|e| e.to_string()),
+        None => value.parse::<u64>().map_err(|e| e.to_string()),
+    }
+}
+
 use std::net::IpAddr;
 use std::path::PathBuf;
 
@@ -151,9 +164,15 @@ pub(crate) struct BuildArgs {
     /// Raw input file the template consumes
     #[arg(long)]
     pub(crate) shellcode: PathBuf,
-    /// In-process encoder applied before compiling (x86 only)
+    /// In-process encoder applied before compiling (mmx: x86 only; chainxor: any target)
     #[arg(long)]
     pub(crate) encoder: Option<EncoderKind>,
+    /// Bytes the encoded blob must not contain, as comma-separated hex (default: 00)
+    #[arg(long, value_delimiter = ',', value_parser = parse_badchar)]
+    pub(crate) badchars: Vec<u8>,
+    /// Exact chainxor master seed, decimal or 0x hex; the chunk seeds are still searched
+    #[arg(long, value_parser = parse_seed)]
+    pub(crate) seed: Option<u64>,
     /// Output file name inside the output directory (never a path)
     #[arg(long)]
     pub(crate) out: Option<String>,

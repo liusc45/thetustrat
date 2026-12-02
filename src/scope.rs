@@ -37,11 +37,25 @@ impl Scope {
         // Accept YYYY-MM-DD or full RFC3339 date prefix comparison on the date part.
         let today = chrono_today();
         let day = raw.get(..10).unwrap_or(raw);
-        if day < today.as_str() {
+        // Fails closed: anything that is not a plain YYYY-MM-DD date (optionally followed
+        // by a time) is treated as expired rather than compared as opaque text.
+        let well_formed = day.len() == 10
+            && day.as_bytes()[4] == b'-'
+            && day.as_bytes()[7] == b'-'
+            && day
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit());
+        let month_day_valid = well_formed
+            && day[5..7].parse::<u8>().is_ok_and(|m| (1..=12).contains(&m))
+            && day[8..10]
+                .parse::<u8>()
+                .is_ok_and(|d| (1..=31).contains(&d));
+        if !month_day_valid || day < today.as_str() {
             return Err(FatratError::Spec {
                 field: "/scope".into(),
                 value: raw.clone(),
-                reason: "lab scope expired".into(),
+                reason: "lab scope expired, or expires_at is not a YYYY-MM-DD date".into(),
             });
         }
         Ok(())
@@ -159,6 +173,24 @@ fn ip_in_cidr(ip: IpAddr, cidr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_or_past_expiry_fails_closed() {
+        for raw in ["not-a-date", "2000-01-01", "2026-13-40"] {
+            let scope = Scope {
+                expires_at: Some(raw.into()),
+                ..Scope::default()
+            };
+            let err = scope.check_not_expired().unwrap_err();
+            assert!(err.to_string().contains("scope"), "{raw}: {err}");
+        }
+        let scope = Scope {
+            expires_at: Some("2999-01-01T00:00:00Z".into()),
+            ..Scope::default()
+        };
+        assert!(scope.check_not_expired().is_ok());
+        assert!(Scope::default().check_not_expired().is_ok());
+    }
 
     #[test]
     fn cidr_and_domain_gates() {

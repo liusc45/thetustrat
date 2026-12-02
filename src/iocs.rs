@@ -41,7 +41,7 @@ pub struct IocSet {
     pub strings: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Credential {
     pub user: String,
     pub password: String,

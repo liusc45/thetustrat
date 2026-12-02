@@ -42,6 +42,10 @@ pub const DEFAULT_RATE_PER_SECOND: usize = 50;
 pub const DEFAULT_MAX_HOSTS: usize = 256;
 pub const DEFAULT_TIMEOUT_MS: u64 = 800;
 pub const BANNER_BYTES: usize = ORIGINAL_BANNER_BYTES;
+/// Hard ceilings: the original scanner's own limits, and a sane host budget.
+pub const MAX_HOSTS: usize = 4096;
+pub const MAX_CONNECTIONS: usize = ORIGINAL_MAX_CONNECTIONS;
+pub const MAX_RATE_PER_SECOND: usize = ORIGINAL_RATE_PER_SECOND;
 pub const DEFAULT_PORTS: &[u16] = &[22, 23, 80, 443, 8080];
 
 /// One probed endpoint and what the probe found.
@@ -95,14 +99,28 @@ impl ScanPlan {
                 "the range has no host",
             ));
         }
+        // The original scanner is the ceiling: no lab needs more than its firehose.
+        for (field, value, max) in [
+            ("/max_hosts", max_hosts, MAX_HOSTS),
+            ("/max_connections", max_connections, MAX_CONNECTIONS),
+            ("/rate", rate_per_second, MAX_RATE_PER_SECOND),
+        ] {
+            if value == 0 || value > max {
+                return Err(spec_error(
+                    field,
+                    &value.to_string(),
+                    &format!("must be 1..={max}"),
+                ));
+            }
+        }
         let targets = hosts
             .into_iter()
             .flat_map(|host| ports.iter().map(move |port| (host, *port)))
             .collect();
         Ok(Self {
             targets,
-            max_connections: max_connections.max(1),
-            rate_per_second: rate_per_second.max(1),
+            max_connections,
+            rate_per_second,
             timeout: Duration::from_millis(timeout_ms.max(50)),
         })
     }
@@ -128,25 +146,26 @@ pub fn expand_cidr(cidr: &str, max: usize) -> Result<Vec<IpAddr>, FatratError> {
     let prefix: u8 = prefix
         .parse()
         .map_err(|_| spec_error("/cidr", cidr, "not an IPv4 range, e.g. 10.0.0.0/24"))?;
-    if prefix > 32 {
-        return Err(spec_error("/cidr", cidr, "prefix must be 0..=32"));
+    if prefix == 0 || prefix > 32 {
+        // A /0 is the whole internet, not a lab range; it would also shift by 32 bits.
+        return Err(spec_error("/cidr", cidr, "prefix must be 1..=32"));
     }
     let size = 1u32 << (32 - prefix);
     let start = u32::from(base) & !(size - 1);
     // A /31 and a /32 are point-to-point / single host: every address is a host.
     // Otherwise the network and the broadcast addresses are not hosts.
+    // `start` is aligned to `size`, so `start + (size - 1)` never exceeds u32::MAX; adding
+    // `size` first would overflow for 255.255.255.255/32.
     let (first, last) = if size <= 2 {
-        (start, start + size - 1)
+        (start, start + (size - 1))
     } else {
-        (start + 1, start + size - 2)
+        (start + 1, start + (size - 2))
     };
-    let mut out = Vec::new();
-    let mut addr = first;
-    while addr <= last && out.len() < max {
-        out.push(IpAddr::V4(Ipv4Addr::from(addr)));
-        addr += 1;
-    }
-    Ok(out)
+    // A range never overflows, not even for 255.255.255.255/32.
+    Ok((first..=last)
+        .take(max)
+        .map(|addr| IpAddr::V4(Ipv4Addr::from(addr)))
+        .collect())
 }
 
 /// Probes every target of the plan, honouring the concurrency and rate caps.
@@ -159,23 +178,43 @@ pub async fn scan(plan: &ScanPlan, scope: Option<&Scope>) -> Result<Vec<Finding>
         )
     })?;
     scope.check_not_expired()?;
+    // Domains alone cannot bound an IP scan: `allow_ip` allows everything when there are
+    // no CIDRs, so a scope without CIDRs is no scope at all.
+    if scope.allowed_cidrs.is_empty() {
+        return Err(spec_error(
+            "/scope",
+            "",
+            "scope.toml declares no allowed_cidrs: the audit refuses to run",
+        ));
+    }
 
     let permits = Arc::new(Semaphore::new(plan.max_connections));
     let limiter = Arc::new(RateLimiter::new(plan.rate_per_second));
-    let mut findings = Vec::with_capacity(plan.targets.len());
+    let timeout = plan.timeout;
+    let mut probes = tokio::task::JoinSet::new();
 
-    for (host, port) in &plan.targets {
+    for &(host, port) in &plan.targets {
         // The scope is checked here, at the point of use: not only in the arguments.
-        scope.allow_ip(*host)?;
+        scope.allow_ip(host)?;
         limiter.wait().await;
         let permit = permits
             .clone()
             .acquire_owned()
             .await
             .map_err(|e| FatratError::Tool(format!("audit semaphore: {e}")))?;
-        findings.push(probe(*host, *port, plan.timeout).await);
-        drop(permit);
+        // The probe runs in its own task and holds the permit: the cap is real.
+        probes.spawn(async move {
+            let finding = probe(host, port, timeout).await;
+            drop(permit);
+            finding
+        });
     }
+
+    let mut findings = Vec::with_capacity(plan.targets.len());
+    while let Some(joined) = probes.join_next().await {
+        findings.push(joined.map_err(|e| FatratError::Tool(format!("audit task: {e}")))?);
+    }
+    findings.sort_by_key(|finding| (finding.host, finding.port));
     Ok(findings)
 }
 
@@ -293,6 +332,90 @@ mod tests {
         assert!(findings[0].open);
         assert_eq!(findings[0].service, None);
         assert_eq!(findings[0].banner.as_deref(), Some("SSH-2.0-OpenSSH_9.6"));
+    }
+
+    #[test]
+    fn a_whole_internet_range_and_the_last_address_are_handled() {
+        assert!(
+            expand_cidr("0.0.0.0/0", 16).is_err(),
+            "a /0 is not a lab range"
+        );
+        // The last IPv4 address must not wrap around to 0.0.0.0.
+        assert_eq!(
+            expand_cidr("255.255.255.255/32", 16).unwrap(),
+            vec!["255.255.255.255".parse::<IpAddr>().unwrap()]
+        );
+        assert_eq!(
+            expand_cidr("255.255.255.254/31", 16).unwrap(),
+            vec![
+                "255.255.255.254".parse::<IpAddr>().unwrap(),
+                "255.255.255.255".parse::<IpAddr>().unwrap(),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_caps_cannot_exceed_the_original_scanner() {
+        let ok = |hosts: usize, conns: usize, rate: usize| {
+            ScanPlan::build(&["10.0.0.0/30".into()], &[23], hosts, conns, rate, 100)
+        };
+        assert!(ok(16, 128, 160).is_ok());
+        for (hosts, conns, rate, expected) in [
+            (16, 129, 160, "/max_connections"),
+            (16, 128, 161, "/rate"),
+            (4097, 128, 160, "/max_hosts"),
+            (16, 0, 160, "/max_connections"),
+            (16, 128, 0, "/rate"),
+        ] {
+            let err = ok(hosts, conns, rate).unwrap_err();
+            assert!(
+                matches!(err, FatratError::Spec { ref field, .. } if *field == expected),
+                "{hosts}/{conns}/{rate}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_scope_without_cidrs_refuses_to_run() {
+        let plan = ScanPlan::build(&["10.0.0.1/32".into()], &[23], 4, 2, 100, 100).unwrap();
+        // Domains alone do not bound an IP scan: fail closed instead of allowing everything.
+        let scope = Scope {
+            allowed_domains: vec!["lab.example".into()],
+            ..Scope::default()
+        };
+        let err = scan(&plan, Some(&scope)).await.unwrap_err();
+        assert!(matches!(err, FatratError::Spec { ref field, .. } if field == "/scope"));
+    }
+
+    #[tokio::test]
+    async fn probes_really_run_concurrently() {
+        // Three listeners that only answer once all three have been contacted. A serial
+        // scan never gets there: every probe times out without a banner.
+        let barrier = Arc::new(tokio::sync::Barrier::new(3));
+        let mut ports = Vec::new();
+        for _ in 0..3 {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            ports.push(listener.local_addr().unwrap().port());
+            let barrier = barrier.clone();
+            tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                barrier.wait().await;
+                let _ = stream.write_all(b"ready\r\n").await;
+            });
+        }
+        let plan = ScanPlan::build(&["127.0.0.1/32".into()], &ports, 4, 3, 160, 2000).unwrap();
+        let scope = Scope {
+            allowed_cidrs: vec!["127.0.0.0/8".into()],
+            ..Scope::default()
+        };
+        let findings = scan(&plan, Some(&scope)).await.unwrap();
+        assert_eq!(findings.len(), 3);
+        assert!(
+            findings
+                .iter()
+                .all(|f| f.banner.as_deref() == Some("ready")),
+            "{findings:?}"
+        );
     }
 
     #[tokio::test]

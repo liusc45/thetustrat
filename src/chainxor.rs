@@ -174,6 +174,14 @@ impl ChainXorEncoder {
             return Err(DecodeError::UnsupportedVersion { found: version });
         }
         let real_len = read_u64(output, 0) ^ seed;
+        // An empty payload is not an artifact: the encoders refuse it, so does decode.
+        if real_len == 0 {
+            return Err(DecodeError::InvalidLength {
+                real_len,
+                padded_len: 0,
+                payload_len: output.len(),
+            });
+        }
         let real = usize::try_from(real_len).unwrap_or(usize::MAX);
         let padded = encoder::padded_len(real, BLOCK_LEN);
         let chunks = padded.map(|p| p.div_ceil(CHUNK_LEN));
@@ -393,6 +401,18 @@ mod tests {
 
     #[test]
     fn decode_rejects_malformed_blobs() {
+        // An empty payload is not an artifact: encode refuses it, so must decode.
+        let mut empty =
+            ChainXorEncoder::with_master_seed(&[0x41, 0x42, 0x43], &[0x00], GOLDEN_MASTER)
+                .unwrap()
+                .encode(&[0x41, 0x42, 0x43]);
+        // real_len ^ seed == seed means real_len == 0.
+        empty[0..8].copy_from_slice(&GOLDEN_MASTER.to_le_bytes());
+        empty.truncate(HEADER_LEN);
+        assert!(matches!(
+            ChainXorEncoder::decode(&empty),
+            Err(DecodeError::InvalidLength { .. })
+        ));
         assert_eq!(
             ChainXorEncoder::decode(&[0u8; 10]),
             Err(DecodeError::TruncatedHeader {

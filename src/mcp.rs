@@ -95,6 +95,10 @@ struct IocsParams {
     /// Preset name; omit to list the presets this build knows about
     #[serde(default)]
     preset: Option<String>,
+    /// What to return: json (the indicator set, default), yara (the rule as text)
+    /// or credentials (the default-credential list)
+    #[serde(default)]
+    format: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -190,11 +194,27 @@ impl FatratMcpServer {
         let Some(name) = params.0.preset else {
             return ok_json(json!({ "presets": crate::iocs::presets() }));
         };
-        let set = crate::iocs::preset(&name).map_err(to_mcp_error)?;
-        ok_json(
-            serde_json::to_value(set)
-                .map_err(|e| to_mcp_error(FatratError::Tool(e.to_string())))?,
-        )
+        match params.0.format.as_deref() {
+            Some("yara") => Ok(CallToolResult::success(vec![ContentBlock::text(
+                crate::iocs::yara(&name).map_err(to_mcp_error)?,
+            )])),
+            Some("credentials") => {
+                let creds = crate::iocs::credentials(&name).map_err(to_mcp_error)?;
+                ok_json(json!({ "credentials": creds }))
+            }
+            Some("json") | None => {
+                let set = crate::iocs::preset(&name).map_err(to_mcp_error)?;
+                ok_json(
+                    serde_json::to_value(set)
+                        .map_err(|e| to_mcp_error(FatratError::Tool(e.to_string())))?,
+                )
+            }
+            Some(other) => Err(to_mcp_error(spec_error(
+                "/format",
+                other,
+                "expected json, yara or credentials",
+            ))),
+        }
     }
 
     #[tool(

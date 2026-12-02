@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -50,15 +51,18 @@ impl ArtifactRecord {
 
 impl Manifest {
     pub fn new(params: Value) -> Self {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        let hash: String = Sha256::digest(format!("{}-{}", now.as_nanos(), std::process::id()))
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let hash: String =
+            Sha256::digest(format!("{}-{}-{}", now.as_nanos(), std::process::id(), seq))
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
         Self {
-            run_id: format!("{}-{}", now.as_secs(), &hash[..6]),
+            run_id: format!("{}-{}-{seq}", now.as_secs(), &hash[..6]),
             started_at: now.as_secs(),
             tool_versions: BTreeMap::new(),
             artifacts: Vec::new(),
@@ -109,13 +113,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn run_id_is_timestamp_plus_six_hex() {
+    fn run_id_is_timestamp_plus_six_hex_plus_seq() {
         let a = Manifest::new(json!({}));
         let b = Manifest::new(json!({}));
-        let (secs, hex) = a.run_id.split_once('-').unwrap();
+        let mut parts = a.run_id.split('-');
+        let secs = parts.next().unwrap();
+        let hex = parts.next().unwrap();
+        let seq = parts.next().unwrap();
         assert_eq!(secs.parse::<u64>().unwrap(), a.started_at);
         assert_eq!(hex.len(), 6);
         assert!(hex.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert!(seq.parse::<u64>().is_ok());
         assert_ne!(a.run_id, b.run_id);
     }
 

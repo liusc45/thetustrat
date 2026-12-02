@@ -85,24 +85,83 @@ fn head_hex(data: &[u8]) -> String {
     )
 }
 
+pub fn verify_bytes(data: &[u8], kind: ArtifactKind) -> Result<Verified, FatratError> {
+    let fail = |expected: &str, found: String| FatratError::VerificationFailed {
+        artifact: String::new(),
+        expected: expected.into(),
+        found,
+    };
+    if data.is_empty() {
+        return Err(fail("len > 0", "0 bytes".into()));
+    }
+    if !kind.matches(data) {
+        return Err(fail(kind.expected(), head_hex(data)));
+    }
+    Ok(Verified {
+        bytes: data.len() as u64,
+        sha256: hex(&Sha256::digest(data)),
+    })
+}
+
 pub fn verify_artifact(path: &Path, kind: ArtifactKind) -> Result<Verified, FatratError> {
+    use std::io::Read;
     let artifact = path.display().to_string();
     let fail = |expected: &str, found: String| FatratError::VerificationFailed {
         artifact: artifact.clone(),
         expected: expected.into(),
         found,
     };
-    let data = std::fs::read(path).map_err(|_| fail("file exists", "missing".into()))?;
-    if data.is_empty() {
+    let mut file = std::fs::File::open(path).map_err(|_| fail("file exists", "missing".into()))?;
+    let mut hasher = Sha256::new();
+    let mut head = Vec::with_capacity(4096);
+    let mut buf = [0u8; 64 * 1024];
+    let mut bytes = 0u64;
+    loop {
+        let n = file.read(&mut buf).map_err(FatratError::Io)?;
+        if n == 0 {
+            break;
+        }
+        if head.len() < 4096 {
+            let take = (4096 - head.len()).min(n);
+            head.extend_from_slice(&buf[..take]);
+        }
+        hasher.update(&buf[..n]);
+        bytes += n as u64;
+    }
+    if bytes == 0 {
         return Err(fail("len > 0", "0 bytes".into()));
     }
-    if !kind.matches(&data) {
-        return Err(fail(kind.expected(), head_hex(&data)));
+    let ok = match kind {
+        ArtifactKind::Pe => {
+            ArtifactKind::Pe.matches(&head) || pe_magic_stream(path).unwrap_or(false)
+        }
+        _ => kind.matches(&head),
+    };
+    if !ok {
+        return Err(fail(kind.expected(), head_hex(&head)));
     }
     Ok(Verified {
-        bytes: data.len() as u64,
-        sha256: hex(&Sha256::digest(&data)),
+        bytes,
+        sha256: hex(&hasher.finalize()),
     })
+}
+
+fn pe_magic_stream(path: &Path) -> Result<bool, FatratError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let mut mz = [0u8; 2];
+    if file.read(&mut mz)? != 2 || &mz != b"MZ" {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::Start(0x3c))?;
+    let mut raw = [0u8; 4];
+    if file.read(&mut raw)? != 4 {
+        return Ok(false);
+    }
+    let off = u32::from_le_bytes(raw) as u64;
+    file.seek(SeekFrom::Start(off))?;
+    let mut sig = [0u8; 4];
+    Ok(file.read(&mut sig)? == 4 && &sig == b"PE\0\0")
 }
 
 /// Verifies a staged artifact; on failure keeps a copy under `output/failures/` so the

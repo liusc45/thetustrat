@@ -319,12 +319,16 @@ fn publish(ctx: &RunContext, input: &Path, signed: &Path) -> Result<PathBuf, Fat
     let stem = input
         .file_stem()
         .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
+        .filter(|s| {
+            !s.is_empty()
+                && !s.contains("..")
+                && !s.contains('/')
+                && !s.contains('\\')
+                && !s.starts_with('.')
+        })
         .unwrap_or("carrier");
     let published = ctx.out_dir.join(format!("{stem}-apktool-signed.apk"));
-    let staging = published.with_file_name(format!(".{stem}-apktool-partial"));
-    std::fs::copy(signed, &staging)?;
-    std::fs::rename(&staging, &published)?;
+    crate::publish::publish(signed, &published)?;
     Ok(published)
 }
 
@@ -377,7 +381,14 @@ fn zip_entries(data: &[u8]) -> Vec<String> {
             break;
         };
         names.push(String::from_utf8_lossy(name).into_owned());
-        at += 46 + name_len + extra + comment;
+        let Some(next) = (at + 46)
+            .checked_add(name_len)
+            .and_then(|n| n.checked_add(extra))
+            .and_then(|n| n.checked_add(comment))
+        else {
+            break;
+        };
+        at = next;
     }
     names
 }

@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,8 @@ use crate::tools::Tool;
 
 pub const TAIL_LINES: usize = 40;
 pub const TAIL_BYTES: usize = 4096;
+/// Cap captured stdout/stderr so a noisy child cannot OOM the orchestrator.
+pub const MAX_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
 const FAILURE_HINT: &str =
     "run `thetustrat doctor`; if the tool is healthy, its version may not support these options";
 
@@ -46,6 +48,12 @@ impl ExecOutput {
             hint: Some(FAILURE_HINT.into()),
         })
     }
+}
+
+#[derive(Default)]
+pub struct RunOpts<'a> {
+    pub cwd: Option<&'a Path>,
+    pub extra_env: Vec<(OsString, OsString)>,
 }
 
 pub fn tail(bytes: &[u8], max_lines: usize, max_bytes: usize) -> (String, bool) {
@@ -79,7 +87,14 @@ pub async fn run(
     tool: &Tool,
     argv: &[OsString],
 ) -> Result<ExecOutput, FatratError> {
-    run_with_timeout(ctx, tool, argv, ctx.timeout_for(&tool.name)).await
+    run_with_opts(
+        ctx,
+        tool,
+        argv,
+        ctx.timeout_for(&tool.name),
+        RunOpts::default(),
+    )
+    .await
 }
 
 pub async fn run_with_timeout(
@@ -88,23 +103,53 @@ pub async fn run_with_timeout(
     argv: &[OsString],
     secs: u64,
 ) -> Result<ExecOutput, FatratError> {
+    run_with_opts(ctx, tool, argv, secs, RunOpts::default()).await
+}
+
+pub async fn run_with_opts(
+    ctx: &RunContext,
+    tool: &Tool,
+    argv: &[OsString],
+    secs: u64,
+    opts: RunOpts<'_>,
+) -> Result<ExecOutput, FatratError> {
     let bin = tool.resolve(ctx)?;
-    let path = std::env::join_paths([
-        bin.parent().unwrap_or(Path::new("/")),
-        ctx.thetustrat_home.join("bin").as_path(),
-    ])
-    .map_err(|e| FatratError::Tool(format!("PATH: {e}")))?;
+    // The PATH is rebuilt from scratch instead of inherited: the pinned tool directory
+    // first, then the system directories. Tools like msfvenom shell out to ruby, grep
+    // and friends, but nothing from the caller's environment (".", user dirs) leaks in.
+    let mut path_entries = vec![bin.parent().unwrap_or(Path::new("/")).to_path_buf()];
+    path_entries.push(ctx.thetustrat_home.join("bin"));
+    for system in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+        let candidate = PathBuf::from(system);
+        if candidate.is_dir() {
+            path_entries.push(candidate);
+        }
+    }
+    let path =
+        std::env::join_paths(&path_entries).map_err(|e| FatratError::Tool(format!("PATH: {e}")))?;
+    let cwd = opts.cwd.unwrap_or_else(|| ctx.tempdir.path());
     let mut cmd = Command::new(&bin);
     cmd.args(argv)
         .env_clear()
-        .env("PATH", path)
+        .env("PATH", &path)
         .env("HOME", &ctx.thetustrat_home)
         .env("TMPDIR", ctx.tempdir.path())
-        .current_dir(ctx.tempdir.path())
+        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        for key in ["SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT"] {
+            if let Some(value) = std::env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
+    }
+    for (key, value) in &opts.extra_env {
+        cmd.env(key, value);
+    }
     #[cfg(unix)]
     cmd.process_group(0);
 
@@ -119,8 +164,8 @@ pub async fn run_with_timeout(
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let collect = async {
         tokio::try_join!(
-            stdout.read_to_end(&mut out),
-            stderr.read_to_end(&mut err),
+            read_capped(&mut stdout, &mut out, MAX_CAPTURE_BYTES),
+            read_capped(&mut stderr, &mut err, MAX_CAPTURE_BYTES),
             child.wait()
         )
     };
@@ -160,6 +205,30 @@ pub async fn run_with_timeout(
         tool: tool.name.clone(),
         argv,
     })
+}
+
+async fn read_capped(
+    reader: &mut (impl AsyncReadExt + Unpin),
+    buf: &mut Vec<u8>,
+    max: usize,
+) -> std::io::Result<usize> {
+    let mut chunk = [0u8; 8192];
+    let mut total = 0usize;
+    loop {
+        let n = reader.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        let room = max.saturating_sub(buf.len());
+        if room == 0 {
+            // Drain the rest so the child is not blocked on a full pipe.
+            continue;
+        }
+        let take = n.min(room);
+        buf.extend_from_slice(&chunk[..take]);
+        total += take;
+    }
+    Ok(total)
 }
 
 #[cfg(test)]

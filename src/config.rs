@@ -100,10 +100,16 @@ pub fn thetustrat_home() -> Result<PathBuf, FatratError> {
     let home = match std::env::var_os("THETUSTRAT_HOME") {
         Some(home) => PathBuf::from(home),
         None => {
-            let base = std::env::var_os("HOME").ok_or_else(|| {
-                FatratError::Tool("neither THETUSTRAT_HOME nor HOME is set".into())
-            })?;
-            PathBuf::from(base).join(".local/share/thetustrat")
+            if let Some(base) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+            {
+                PathBuf::from(base).join(".local/share/thetustrat")
+            } else if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                PathBuf::from(local).join("thetustrat")
+            } else {
+                return Err(FatratError::Tool(
+                    "neither THETUSTRAT_HOME nor HOME/USERPROFILE/LOCALAPPDATA is set".into(),
+                ));
+            }
         }
     };
     if home.is_absolute() {

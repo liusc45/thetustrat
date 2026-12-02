@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     mingw-w64 \
     apktool \
     default-jre-headless \
+    openjdk-17-jdk-headless \
     android-sdk-build-tools \
     build-essential \
     ca-certificates \
@@ -26,6 +27,12 @@ ARG RUST_VERSION=1.90.0
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
   && rustup component add clippy rustfmt
 
-RUN mkdir -p /thetustrat-home /work && chmod 777 /thetustrat-home
+# Non-root lab user: the build/test process must never run as root, and nothing is 777.
+# CARGO_HOME/RUSTUP_HOME are chowned so cargo and rustup keep working without sudo.
+ARG LAB_USER=lab
+RUN useradd --create-home --uid 1000 --shell /bin/bash "${LAB_USER}" \
+  && mkdir -p /thetustrat-home /work \
+  && chown -R "${LAB_USER}:${LAB_USER}" /thetustrat-home /work /usr/local/cargo /usr/local/rustup
 VOLUME /thetustrat-home
 WORKDIR /work
+USER ${LAB_USER}

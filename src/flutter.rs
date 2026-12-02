@@ -3,12 +3,10 @@ use std::io::Write;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
 use tempfile::{Builder, TempPath};
 
 use crate::apk;
 use crate::config::RunContext;
-use crate::doctor::{self, ToolReport};
 use crate::error::FatratError;
 use crate::exec;
 use crate::msfvenom::Artifact;
@@ -16,6 +14,9 @@ use crate::tools::{self, Tool};
 use crate::verify::{self, ArtifactKind};
 
 pub use crate::apk::{CarrierSpec, KeystoreRef};
+
+mod checks;
+pub use checks::{doctor, CarrierDoctor, PinCheck};
 
 pub const FLUTTER_VERSION: &str = "3.50.1";
 pub const GRADLE_VERSION: &str = "9.5.0";
@@ -234,140 +235,47 @@ fn embed_payload(project: &Path, payload: &Path) -> Result<(), FatratError> {
     Ok(())
 }
 
-#[derive(Serialize)]
-pub struct PinCheck {
-    pub name: String,
-    pub ok: bool,
-    pub detail: String,
-}
-
-#[derive(Serialize)]
-pub struct CarrierDoctor {
-    pub ok: bool,
-    pub tools: Vec<ToolReport>,
-    pub pins: Vec<PinCheck>,
-}
-
-pub async fn doctor(ctx: &RunContext) -> CarrierDoctor {
-    let wanted: Vec<Tool> = tools::all()
-        .iter()
-        .filter(|tool| DEPS.contains(&tool.name.as_str()))
-        .cloned()
-        .collect();
-    let reports = doctor::check(ctx, &wanted).await.tools;
-    let mut pins = vec![
-        version_pin(ctx, "flutter", FLUTTER_VERSION).await,
-        version_pin(ctx, "java", "17").await,
-        PinCheck {
-            ok: gradle_wrapper_pinned(),
-            detail: format!("gradle {GRADLE_VERSION} + distributionSha256Sum"),
-            name: "gradle wrapper pin".into(),
-        },
-    ];
-    let sdk = sdk_root(ctx);
-    pins.extend(SDK_PINS.iter().map(|(name, rel)| {
-        let path = sdk.join(rel);
-        PinCheck {
-            ok: path.exists(),
-            detail: path.display().to_string(),
-            name: (*name).into(),
-        }
-    }));
-    let ok = reports.iter().all(|r| r.version_ok && r.perms_ok) && pins.iter().all(|p| p.ok);
-    CarrierDoctor {
-        ok,
-        tools: reports,
-        pins,
-    }
-}
-
-async fn version_pin(ctx: &RunContext, tool: &str, expected: &str) -> PinCheck {
-    let name = format!("{tool} pin");
-    let version = match tools::find(tool) {
-        Ok(found) => match tools::detect_version(ctx, found).await {
-            Ok(version) => version,
-            Err(e) => {
-                return PinCheck {
-                    ok: false,
-                    detail: e.to_string(),
-                    name,
-                }
-            }
-        },
-        Err(e) => {
-            return PinCheck {
-                ok: false,
-                detail: e.to_string(),
-                name,
-            }
-        }
-    };
-    PinCheck {
-        ok: version.to_string() == expected || version.major.to_string() == expected,
-        detail: format!("{version} (required {expected})"),
-        name,
-    }
-}
-
-/// The wrapper itself verifies the distribution: the pin only has to be present.
-fn gradle_wrapper_pinned() -> bool {
-    TEMPLATE
-        .iter()
-        .find(|(rel, _)| rel.ends_with("gradle-wrapper.properties"))
-        .is_some_and(|(_, body)| {
-            body.contains(&format!("gradle-{GRADLE_VERSION}-all.zip"))
-                && body.contains(GRADLE_SHA256)
-        })
-}
-
-/// Wraps a tool in a `sh` script: the run environment is cleared, so the JDK, the
-/// secrets and the working directory have to be set by hand.
+/// Runs a pinned tool with extra env (keystore passwords, JAVA_HOME) in memory —
+/// never writes secrets into a shell wrapper on disk.
 pub(crate) async fn run_wrapped(
     ctx: &RunContext,
     tool: &Tool,
-    program: &Path,
+    _program: &Path,
     secrets: &[(&str, &str)],
     cwd: Option<&Path>,
     args: &[OsString],
 ) -> Result<exec::ExecOutput, FatratError> {
-    let dir = ctx.tempdir.path().join("wrappers");
-    std::fs::create_dir_all(&dir)?;
-    let path = std::env::join_paths([dir.as_path(), &ctx.thetustrat_home.join("bin")])
-        .map_err(|e| FatratError::Tool(format!("PATH: {e}")))?;
-    let mut script = format!("export PATH={}\n", sh_quote(&path.to_string_lossy()));
-    for (var, secret) in secrets {
-        script.push_str(&format!("export {var}={}\n", sh_quote(secret)));
-    }
+    let mut extra_env: Vec<(OsString, OsString)> = secrets
+        .iter()
+        .map(|(k, v)| (OsString::from(*k), OsString::from(*v)))
+        .collect();
     if let Some(jdk) = jdk_home(ctx) {
-        script.push_str(&format!(
-            "export JAVA_HOME={}\nexport PATH={}:\"$PATH\"\n",
-            sh_quote(&jdk.display().to_string()),
-            sh_quote(&jdk.join("bin").display().to_string())
-        ));
+        extra_env.push(("JAVA_HOME".into(), jdk.as_os_str().to_owned()));
+        let mut path_entries = vec![jdk.join("bin")];
+        if let Ok(bin) = tool.resolve(ctx) {
+            path_entries.push(bin.parent().unwrap_or(Path::new("/")).to_path_buf());
+        }
+        path_entries.push(ctx.thetustrat_home.join("bin"));
+        for system in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+            let candidate = PathBuf::from(system);
+            if candidate.is_dir() {
+                path_entries.push(candidate);
+            }
+        }
+        let path = std::env::join_paths(&path_entries)
+            .map_err(|e| FatratError::Tool(format!("PATH: {e}")))?;
+        extra_env.push(("PATH".into(), path));
     }
-    if let Some(dir) = cwd {
-        script.push_str(&format!("cd {}\n", sh_quote(&dir.display().to_string())));
-    }
-    script.push_str(&format!(
-        "exec {} \"$@\"\n",
-        sh_quote(&program.display().to_string())
-    ));
-    let mut file = Builder::new()
-        .prefix(&tool.name)
-        .suffix(".sh")
-        .tempfile_in(dir)?;
-    file.write_all(script.as_bytes())?;
-    let file = file.into_temp_path();
-    let mut argv = vec![file.as_os_str().to_owned()];
-    argv.extend_from_slice(args);
-    let shell = Tool {
-        pinned_rel_path: "/bin/sh".into(),
-        system_paths: Vec::new(),
-        ..tool.clone()
-    };
-    let mut output = exec::run(ctx, &shell, &argv).await?;
+    let mut output = exec::run_with_opts(
+        ctx,
+        tool,
+        args,
+        ctx.timeout_for(&tool.name),
+        exec::RunOpts { cwd, extra_env },
+    )
+    .await?;
     if !output.success && (!secrets.is_empty() || cwd.is_some()) {
-        // A signing tool or Gradle can echo its environment or key.properties on failure.
+        // A signing tool or Gradle can echo env or key.properties on failure.
         output.stderr.clear();
     }
     output.checked()
@@ -408,17 +316,23 @@ fn render(template: &str, vars: &[(&str, &str)]) -> String {
 }
 
 fn publish(staged: &Path, final_path: &Path) -> Result<(), FatratError> {
-    let name = final_path.file_name().unwrap_or_default();
-    let tmp = final_path.with_file_name(format!(".{}.thetustrat-partial", name.to_string_lossy()));
-    std::fs::copy(staged, &tmp)?;
-    std::fs::rename(&tmp, final_path)?;
-    Ok(())
+    crate::publish::publish(staged, final_path)
 }
 
 fn properties_escape(value: &str) -> String {
-    value.replace('\\', "\\\\")
-}
-
-fn sh_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '=' | ':' | '#' | '!' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }

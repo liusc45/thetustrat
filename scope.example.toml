@@ -1,0 +1,11 @@
+# Copy to $THETUSTRAT_HOME/scope.toml to restrict LHOST / RHOSTS to the lab.
+# When present, addresses outside these allowlists are rejected at the boundary.
+
+# IPv4/IPv6 CIDRs permitted for LHOST / RHOSTS (examples).
+allowed_cidrs = ["10.0.0.0/8", "192.168.0.0/16", "127.0.0.0/8"]
+
+# RFC 1123 hostnames permitted when LHOST is not an IP.
+allowed_domains = ["lab.local", "lab.example"]
+
+# Optional RFC 3339 expiry; after this instant every build fails closed.
+# expires_at = "2027-01-01T00:00:00Z"

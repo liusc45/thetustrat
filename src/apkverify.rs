@@ -296,15 +296,19 @@ fn zip_stored<'a>(data: &'a [u8], name: &str) -> Option<(u16, &'a [u8])> {
             u16::from_le_bytes(data.get(offset + 26..offset + 28)?.try_into().ok()?) as usize;
         let extra_len =
             u16::from_le_bytes(data.get(offset + 28..offset + 30)?.try_into().ok()?) as usize;
-        let entry = data.get(offset + 30..offset + 30 + name_len)?;
+        // Every offset is attacker-controlled: checked arithmetic, never a wrapping slice.
+        let header_end = offset.checked_add(30)?;
+        let name_end = header_end.checked_add(name_len)?;
+        let entry = data.get(header_end..name_end)?;
         if entry != name.as_bytes() {
             continue;
         }
         let method = u16::from_le_bytes(data.get(offset + 8..offset + 10)?.try_into().ok()?);
         let size =
             u32::from_le_bytes(data.get(offset + 18..offset + 22)?.try_into().ok()?) as usize;
-        let start = offset + 30 + name_len + extra_len;
-        return Some((method, data.get(start..start + size)?));
+        let start = name_end.checked_add(extra_len)?;
+        let end = start.checked_add(size)?;
+        return Some((method, data.get(start..end)?));
     }
     None
 }

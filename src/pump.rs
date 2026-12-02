@@ -45,7 +45,9 @@ pub struct Pumped {
     pub bytes: u64,
 }
 
-pub fn pump(input: &Path, target: u64, out: &Path, max: u64) -> Result<Pumped, PumpError> {
+/// Metadata-only preflight shared by `pump` and `--dry-run`: decides whether the
+/// request is satisfiable without opening the input.
+pub fn validate(input: &Path, target: u64, max: u64) -> Result<u64, PumpError> {
     let meta = fs::metadata(input).map_err(|_| PumpError::NotFound(input.to_path_buf()))?;
     if !meta.is_file() {
         return Err(PumpError::NotAFile(input.to_path_buf()));
@@ -60,6 +62,11 @@ pub fn pump(input: &Path, target: u64, out: &Path, max: u64) -> Result<Pumped, P
     if target > max {
         return Err(PumpError::TargetTooLarge { target, max });
     }
+    Ok(input_len)
+}
+
+pub fn pump(input: &Path, target: u64, out: &Path, max: u64) -> Result<Pumped, PumpError> {
+    let input_len = validate(input, target, max)?;
 
     let part = sibling_part(out);
     let result = write_pumped(input, &part, input_len, target);

@@ -60,6 +60,9 @@ enum Command {
         dry_run: bool,
         /// Only report this tool
         tool: Option<String>,
+        /// Check the Flutter/Android carrier instead: toolchain plus the Flutter/Java/Gradle/SDK pins
+        #[arg(long)]
+        carrier: bool,
     },
     /// Print the effective configuration
     Config,
@@ -80,8 +83,17 @@ async fn run(command: &Command) -> Result<Outcome, FatratError> {
     match command {
         Command::Config => Ok(Outcome::Config(Config::load(&home)?)),
         Command::Verify(args) => Ok(Outcome::Verify(cli::inspect(&args.file)?)),
-        Command::Doctor { fix, dry_run, tool } => {
+        Command::Doctor {
+            fix,
+            dry_run,
+            tool,
+            carrier,
+        } => {
             let ctx = context(&home, None, None)?;
+            if *carrier {
+                let report = thetustrat::flutter::doctor(&ctx).await;
+                return Ok(Outcome::CarrierDoctor(report));
+            }
             let selected = match tool {
                 Some(name) => vec![tools::find(name)?.clone()],
                 None => tools::all().to_vec(),

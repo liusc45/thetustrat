@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use serde_json::{json, Value};
 use thetustrat::config::Config;
 use thetustrat::doctor::{DoctorReport, Fix};
+use thetustrat::encoder;
 use thetustrat::error::{redact, FatratError};
 use thetustrat::exec::{ExecOutput, TAIL_BYTES, TAIL_LINES};
 use thetustrat::msfvenom::Artifact;
@@ -43,7 +44,10 @@ pub enum Outcome {
     Run(Run),
     Verify(Inspected),
     Doctor(DoctorReport),
+    CarrierDoctor(thetustrat::flutter::CarrierDoctor),
     Config(Config),
+    /// Arbitrary JSON payload (e.g. `post --list`).
+    Json(Value),
     /// Nothing to print: the subcommand owned stdout (MCP).
     #[cfg(feature = "mcp")]
     Silent,
@@ -53,6 +57,7 @@ impl Outcome {
     pub fn exit_code(&self) -> ExitCode {
         match self {
             Self::Doctor(report) if !report.ok => ExitCode::FAILURE,
+            Self::CarrierDoctor(report) if !report.ok => ExitCode::FAILURE,
             _ => ExitCode::SUCCESS,
         }
     }
@@ -62,7 +67,9 @@ impl Outcome {
             Self::Run(run) => run.to_json(),
             Self::Verify(inspected) => inspected.to_json(),
             Self::Doctor(report) => serde_json::to_value(report).map_err(json_err)?,
+            Self::CarrierDoctor(report) => serde_json::to_value(report).map_err(json_err)?,
             Self::Config(config) => serde_json::to_value(config).map_err(json_err)?,
+            Self::Json(value) => value.clone(),
             #[cfg(feature = "mcp")]
             Self::Silent => Value::Null,
         })
@@ -77,6 +84,7 @@ pub struct Inspected {
     pub path: PathBuf,
     pub kind: ArtifactKind,
     pub verified: Verified,
+    pub entropy: f64,
     pub pe: Option<PeHeader>,
 }
 
@@ -103,6 +111,7 @@ impl Inspected {
             "kind": self.kind,
             "bytes": self.verified.bytes,
             "sha256": self.verified.sha256,
+            "entropy": self.entropy,
         });
         if let Some(pe) = &self.pe {
             json["pe"] = json!({
@@ -118,6 +127,7 @@ impl Inspected {
 pub fn inspect(path: &Path) -> Result<Inspected, FatratError> {
     let data = fs::read(path)?;
     let kind = identify(&data);
+    let entropy = encoder::round4(encoder::shannon_entropy(&data));
     let pe = match (kind, e_lfanew(&data)) {
         (ArtifactKind::Pe, Some(offset)) => data
             .get(offset + 4..offset + 6)
@@ -129,9 +139,19 @@ pub fn inspect(path: &Path) -> Result<Inspected, FatratError> {
         _ => None,
     };
     Ok(Inspected {
-        verified: verify::verify_artifact(path, kind)?,
+        verified: verify::verify_bytes(&data, kind).map_err(|err| match err {
+            FatratError::VerificationFailed {
+                expected, found, ..
+            } => FatratError::VerificationFailed {
+                artifact: path.display().to_string(),
+                expected,
+                found,
+            },
+            other => other,
+        })?,
         path: path.to_path_buf(),
         kind,
+        entropy,
         pe,
     })
 }
@@ -168,13 +188,36 @@ pub fn print_human(outcome: &Outcome) {
             )
         }
         Outcome::Doctor(report) => print_doctor(report),
+        Outcome::CarrierDoctor(report) => {
+            for tool in &report.tools {
+                println!(
+                    "{} {} ({})",
+                    if tool.version_ok && tool.perms_ok {
+                        "ok"
+                    } else {
+                        "FAIL"
+                    },
+                    tool.name,
+                    tool.path.as_deref().unwrap_or("not found")
+                );
+            }
+            for pin in &report.pins {
+                println!(
+                    "{} {} — {}",
+                    if pin.ok { "ok" } else { "FAIL" },
+                    pin.name,
+                    pin.detail
+                );
+            }
+        }
         Outcome::Verify(inspected) => {
             println!(
-                "{} -> {} ({} bytes)\nsha256  {}",
+                "{} -> {} ({} bytes)\nsha256  {}\nentropy {:.4} bits/byte",
                 inspected.kind,
                 inspected.path.display(),
                 inspected.verified.bytes,
-                inspected.verified.sha256
+                inspected.verified.sha256,
+                inspected.entropy
             );
             if let Some(pe) = &inspected.pe {
                 println!(
@@ -186,6 +229,12 @@ pub fn print_human(outcome: &Outcome) {
             }
         }
         Outcome::Run(run) => print_run(run),
+        Outcome::Json(value) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(value).unwrap_or_else(|e| e.to_string())
+            )
+        }
         #[cfg(feature = "mcp")]
         Outcome::Silent => {}
     }

@@ -12,15 +12,16 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use common::home;
-use thetustrat::config::{Config, RunContext};
+use thetustrat::config::Config;
 use thetustrat::http::{router, AppState};
 
 fn state(token: Option<&str>) -> (AppState, common::Home) {
     let home = home();
-    let ctx = RunContext::new(&home.path, &Config::load(&home.path).unwrap()).unwrap();
+    let config = Config::load(&home.path).unwrap();
     (
         AppState::new(
-            ctx,
+            home.path.clone(),
+            config,
             token.map(str::to_owned),
             "127.0.0.1:8787".parse().unwrap(),
         ),
@@ -66,13 +67,15 @@ async fn health_is_public_information() {
 }
 
 #[tokio::test]
-async fn token_guards_every_route_when_configured() {
+async fn token_guards_api_routes_but_health_stays_public() {
     let (app, _home) = app(Some("secret"));
-    let (status, body) = call(app.clone(), get("/health")).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(body["code"], "spec");
+    assert_eq!(call(app.clone(), get("/health")).await.0, StatusCode::OK);
+    assert_eq!(
+        call(app.clone(), get("/v1/payloads")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 
-    let authorized = Request::get("/health")
+    let authorized = Request::get("/v1/payloads")
         .header(header::HOST, "localhost:8787")
         .header(header::AUTHORIZATION, "Bearer secret")
         .body(Body::empty())
@@ -179,7 +182,7 @@ async fn generate_runs_the_stub_and_returns_the_verified_artifact() {
 #[tokio::test]
 async fn rejects_unlisted_hosts_before_authentication() {
     let (app, _home) = app(Some("secret"));
-    for path in ["/health", "/v1/doctor", "/v1/payload", "/v1/apk", "/mcp"] {
+    for path in ["/v1/doctor", "/v1/payload", "/v1/apk", "/mcp"] {
         for host in [None, Some("untrusted.example:8787"), Some("localhost:80")] {
             let mut request = Request::post(path);
             if let Some(host) = host {
@@ -195,13 +198,32 @@ async fn rejects_unlisted_hosts_before_authentication() {
         }
     }
     for token in ["secreX", "Xecret", "short"] {
-        let mut request = get("/health");
+        let mut request = get("/v1/payloads");
         request.headers_mut().insert(
             header::AUTHORIZATION,
             format!("Bearer {token}").parse().unwrap(),
         );
         assert_eq!(call(app.clone(), request).await.0, StatusCode::UNAUTHORIZED);
     }
+}
+
+#[tokio::test]
+async fn an_injected_lhost_is_a_structured_spec_error() {
+    let (app, _home) = app(None);
+    let (status, body) = call(
+        app,
+        post(
+            "/v1/post",
+            json!({"script": "persist-bits", "lhost": "10.0.0.5\n!id", "lport": 4444}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "spec", "{body}");
+    assert!(
+        body["reason"].as_str().unwrap().contains("RFC 1123"),
+        "{body}"
+    );
 }
 
 #[tokio::test]

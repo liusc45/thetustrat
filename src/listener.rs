@@ -7,7 +7,7 @@ use crate::config::RunContext;
 use crate::error::FatratError;
 use crate::exec::{self, ExecOutput};
 use crate::msfvenom::Artifact;
-use crate::spec::{is_rfc1123_host, Lhost, RouteId};
+use crate::spec::{Lhost, RouteId};
 use crate::tools;
 use crate::verify::{self, ArtifactKind};
 
@@ -54,11 +54,8 @@ impl ListenerSpec {
                 "not a payload of the route table",
             ));
         }
-        if let Lhost::Host(host) = &self.lhost {
-            check_rc_value("/lhost", host)?;
-            if !is_rfc1123_host(host) {
-                return Err(spec_error("/lhost", host, "not an RFC 1123 hostname"));
-            }
+        if let Some(profile) = &self.profile {
+            check_rc_value("/profile", &profile.to_string_lossy())?;
         }
         if self.lport == 0 {
             return Err(spec_error("/lport", "0", "port must be in 1..=65535"));

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod chainxor;
+pub mod encoder;
 #[cfg(feature = "http")]
 pub mod http;
 pub mod listener;
@@ -8,7 +9,10 @@ pub mod manifest;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod mmx;
+pub mod publish;
 pub mod pump;
+pub mod scope;
+pub mod secret;
 
 pub mod apk;
 pub mod apktool;

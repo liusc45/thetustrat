@@ -1,5 +1,3 @@
-use std::fmt;
-use std::net::IpAddr;
 use std::str::FromStr;
 
 use clap::ValueEnum;
@@ -7,6 +5,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::FatratError;
 use crate::verify::ArtifactKind;
+
+mod lhost;
+pub use lhost::{is_rfc1123_host, parse_lhost, resolve_lhost, Lhost};
 
 pub struct Route {
     pub id: &'static str,
@@ -187,46 +188,6 @@ impl RouteId {
     }
 }
 
-pub fn is_rfc1123_host(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= 253
-        && host.is_ascii()
-        && host.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum Lhost {
-    Ip(IpAddr),
-    Host(String),
-}
-
-impl FromStr for Lhost {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(s.parse::<IpAddr>()
-            .map_or_else(|_| Lhost::Host(s.to_owned()), Lhost::Ip))
-    }
-}
-
-impl fmt::Display for Lhost {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Ip(ip) => write!(f, "{ip}"),
-            Self::Host(host) => write!(f, "{host}"),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoder {
     None,
@@ -340,13 +301,6 @@ pub struct PayloadSpec {
 
 impl PayloadSpec {
     pub fn validate(&self) -> Result<(), FatratError> {
-        match &self.lhost {
-            Lhost::Ip(_) => {}
-            Lhost::Host(host) if is_rfc1123_host(host) => {}
-            Lhost::Host(host) => {
-                return Err(spec_error("/lhost", host, "not an RFC 1123 hostname"))
-            }
-        }
         if self.lport == 0 {
             return Err(spec_error("/lport", "0", "port must be in 1..=65535"));
         }
@@ -393,23 +347,3 @@ fn check_out_name(name: &str) -> Result<(), FatratError> {
 
 #[cfg(test)]
 mod tests;
-
-/// `--lhost auto`: resolves the address of the interface owning the default route.
-/// The UDP connect never sends a packet; it only asks the kernel for the source address.
-pub fn resolve_lhost(lhost: Lhost) -> Result<Lhost, FatratError> {
-    match &lhost {
-        Lhost::Host(host) if host == "auto" => {
-            let socket = std::net::UdpSocket::bind("0.0.0.0:0")
-                .map_err(|e| FatratError::Tool(format!("lhost auto: {e}")))?;
-            socket
-                .connect("8.8.8.8:53")
-                .map_err(|e| FatratError::Tool(format!("lhost auto: no default route: {e}")))?;
-            let ip = socket
-                .local_addr()
-                .map_err(|e| FatratError::Tool(format!("lhost auto: {e}")))?
-                .ip();
-            Ok(Lhost::Ip(ip))
-        }
-        _ => Ok(lhost),
-    }
-}

@@ -5,6 +5,7 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
+    extract::rejection::JsonRejection,
     extract::State,
     http::{header, Request, StatusCode},
     middleware::{self, Next},
@@ -18,10 +19,11 @@ use rmcp::transport::streamable_http_server::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
 use crate::apk::{self, KeystoreRef, Via};
-use crate::config::{self, RunContext};
+use crate::config::{self, Config, RunContext};
 use crate::doctor;
 use crate::error::FatratError;
 use crate::listener::{self, ListenerSpec};
@@ -35,10 +37,17 @@ const DEFAULT_ADDR: &str = "127.0.0.1:8787";
 
 #[derive(Clone)]
 pub struct AppState {
-    pub ctx: Arc<RunContext>,
+    home: std::path::PathBuf,
+    config: Config,
     token: Option<String>,
     allowed_hosts: Arc<[String]>,
     pub build_slots: Arc<Semaphore>,
+}
+
+impl AppState {
+    fn run_ctx(&self) -> Result<RunContext, FatratError> {
+        RunContext::new(&self.home, &self.config)
+    }
 }
 
 pub fn parse_addr(addr: Option<&str>) -> Result<SocketAddr, FatratError> {
@@ -52,7 +61,7 @@ pub fn parse_addr(addr: Option<&str>) -> Result<SocketAddr, FatratError> {
 
 pub async fn serve(addr: SocketAddr) -> Result<(), FatratError> {
     let home = config::thetustrat_home()?;
-    let ctx = RunContext::new(&home, &config::Config::load(&home)?)?;
+    let config = Config::load(&home)?;
     let token = std::env::var("THETUSTRAT_HTTP_TOKEN")
         .ok()
         .filter(|t| !t.is_empty());
@@ -64,7 +73,7 @@ pub async fn serve(addr: SocketAddr) -> Result<(), FatratError> {
         });
     }
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    let app = router(AppState::new(ctx, token, listener.local_addr()?));
+    let app = router(AppState::new(home, config, token, listener.local_addr()?));
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
@@ -74,19 +83,37 @@ pub async fn serve(addr: SocketAddr) -> Result<(), FatratError> {
 }
 
 impl AppState {
-    pub fn new(ctx: RunContext, token: Option<String>, addr: SocketAddr) -> Self {
+    pub fn new(
+        home: std::path::PathBuf,
+        config: Config,
+        token: Option<String>,
+        addr: SocketAddr,
+    ) -> Self {
         let port = addr.port();
-        let allowed_hosts = if addr.ip().is_loopback() {
+        let mut allowed_hosts = if addr.ip().is_loopback() {
             vec![
                 format!("127.0.0.1:{port}"),
                 format!("localhost:{port}"),
                 format!("[::1]:{port}"),
             ]
         } else {
-            vec![addr.to_string()]
+            let mut hosts = vec![addr.to_string()];
+            if let Ok(extra) = std::env::var("THETUSTRAT_ALLOWED_HOSTS") {
+                hosts.extend(
+                    extra
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
+                );
+            }
+            hosts
         };
+        allowed_hosts.sort();
+        allowed_hosts.dedup();
         Self {
-            ctx: Arc::new(ctx),
+            home,
+            config,
             token,
             allowed_hosts: allowed_hosts.into(),
             build_slots: Arc::new(Semaphore::new(2)),
@@ -97,22 +124,25 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     let mcp_config = StreamableHttpServerConfig::default()
         .with_allowed_hosts(state.allowed_hosts.iter().cloned());
+    let slots = state.build_slots.clone();
     let mcp = StreamableHttpService::new(
-        || Ok(FatratMcpServer::new()),
+        move || Ok(FatratMcpServer::with_slots(slots.clone())),
         Arc::new(LocalSessionManager::default()),
         mcp_config,
     );
-    Router::new()
+    let protected = Router::new()
         .route("/v1/payload", post(generate))
         .route("/v1/apk", post(build_apk))
         .route_layer(middleware::from_fn_with_state(state.clone(), limit_builds))
-        .route("/health", get(health))
         .route("/v1/payloads", get(payloads))
         .route("/v1/doctor", get(doctor_route))
         .route("/v1/listener", post(create_listener))
         .route("/v1/post", post(post_script))
         .nest_service("/mcp", mcp)
-        .layer(middleware::from_fn_with_state(state.clone(), gate))
+        .layer(middleware::from_fn_with_state(state.clone(), gate));
+    Router::new()
+        .route("/health", get(health))
+        .merge(protected)
         .with_state(state)
 }
 
@@ -132,12 +162,29 @@ async fn limit_builds(
 }
 
 fn token_matches(given: &[u8], expected: &[u8]) -> bool {
-    given.len() == expected.len()
-        && given
-            .iter()
-            .zip(expected)
-            .fold(0u8, |diff, (a, b)| diff | std::hint::black_box(a ^ b))
-            == 0
+    // Constant-time without another crate: both sides become a fixed 32-byte digest,
+    // so there is no length short-circuit and no content-dependent early exit.
+    let given = Sha256::digest(given);
+    let expected = Sha256::digest(expected);
+    given
+        .iter()
+        .zip(expected.iter())
+        .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+        == 0
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn token_match_is_exact_and_has_no_length_shortcut() {
+        assert!(super::token_matches(b"secret", b"secret"));
+        assert!(super::token_matches(b"", b""));
+        assert!(!super::token_matches(b"secret", b"secreX"));
+        assert!(!super::token_matches(b"secret", b"secre"));
+        assert!(!super::token_matches(b"secret", b"secret2"));
+        assert!(!super::token_matches(b"", b"secret"));
+        assert!(!super::token_matches(b"secret", b""));
+    }
 }
 
 async fn gate(
@@ -182,6 +229,18 @@ async fn gate(
 
 struct ApiError(FatratError);
 
+/// Same `spec` JSON contract for a rejected body as for a rejected parameter: without this,
+/// axum answers a `Json` rejection with plain text and a 422.
+fn parse_body<T>(input: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
+    input.map(|Json(value)| value).map_err(|rejection| {
+        ApiError(FatratError::Spec {
+            field: "/body".into(),
+            value: String::new(),
+            reason: rejection.body_text(),
+        })
+    })
+}
+
 impl ApiError {
     fn into_response_with(self, status: StatusCode) -> Response {
         (status, Json(self.0.to_json())).into_response()
@@ -190,7 +249,13 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        self.into_response_with(StatusCode::BAD_REQUEST)
+        let status = match self.0.code() {
+            "spec" | "missing_tool" => StatusCode::BAD_REQUEST,
+            "timeout" => StatusCode::GATEWAY_TIMEOUT,
+            "busy" => StatusCode::SERVICE_UNAVAILABLE,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        self.into_response_with(status)
     }
 }
 
@@ -222,7 +287,8 @@ async fn payloads() -> Json<Value> {
 }
 
 async fn doctor_route(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let report = doctor::check(&state.ctx, tools::all()).await;
+    let ctx = state.run_ctx()?;
+    let report = doctor::check(&ctx, tools::all()).await;
     Ok(Json(serde_json::to_value(report).map_err(|e| {
         FatratError::Tool(format!("serializing doctor report: {e}"))
     })?))
@@ -242,8 +308,10 @@ struct GenerateParams {
 
 async fn generate(
     State(state): State<AppState>,
-    Json(params): Json<GenerateParams>,
+    params: Result<Json<GenerateParams>, JsonRejection>,
 ) -> Result<Json<Artifact>, ApiError> {
+    let params = parse_body(params)?;
+    let ctx = state.run_ctx()?;
     let spec = PayloadSpec {
         route: params.route,
         lhost: params.lhost,
@@ -253,7 +321,7 @@ async fn generate(
         injection: None,
         profile: None,
     };
-    Ok(Json(msfvenom::generate(&state.ctx, &spec, false).await?))
+    Ok(Json(msfvenom::generate(&ctx, &spec, false).await?))
 }
 
 #[derive(Deserialize)]
@@ -267,10 +335,12 @@ struct ListenerParams {
 
 async fn create_listener(
     State(state): State<AppState>,
-    Json(params): Json<ListenerParams>,
+    params: Result<Json<ListenerParams>, JsonRejection>,
 ) -> Result<Json<Artifact>, ApiError> {
+    let params = parse_body(params)?;
+    let ctx = state.run_ctx()?;
     let spec = ListenerSpec::new(params.route, params.lhost, params.lport, false);
-    Ok(Json(listener::write_rc(&state.ctx, &spec, &params.name)?))
+    Ok(Json(listener::write_rc(&ctx, &spec, &params.name)?))
 }
 
 #[derive(Deserialize)]
@@ -289,8 +359,10 @@ struct PostParams {
 
 async fn post_script(
     State(state): State<AppState>,
-    Json(params): Json<PostParams>,
+    params: Result<Json<PostParams>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
+    let params = parse_body(params)?;
+    let ctx = state.run_ctx()?;
     let opts = PostOptions {
         session: params.session,
         lhost: params.lhost,
@@ -298,7 +370,7 @@ async fn post_script(
         rhosts: params.rhosts,
     };
     let rc = post::render(params.script, &opts)?;
-    let artifact = post::write_rc(&state.ctx, params.script, &opts, None)?;
+    let artifact = post::write_rc(&ctx, params.script, &opts, None)?;
     Ok(Json(json!({ "artifact": artifact, "rc": rc })))
 }
 
@@ -309,16 +381,9 @@ pub fn keystore_from_env(
     store_pass_env: &str,
     key_pass_env: Option<&str>,
 ) -> Result<KeystoreRef, FatratError> {
-    let read = |env: &str| {
-        std::env::var(env).map_err(|_| FatratError::Spec {
-            field: "/password_env".into(),
-            value: env.into(),
-            reason: "environment variable is not set; passwords never travel in parameters".into(),
-        })
-    };
-    let store_pass = read(store_pass_env)?;
+    let store_pass = crate::secret::env_secret(store_pass_env)?;
     let key_pass = match key_pass_env {
-        Some(env) => read(env)?,
+        Some(env) => crate::secret::env_secret(env)?,
         None => store_pass.clone(),
     };
     Ok(KeystoreRef {
@@ -350,8 +415,9 @@ fn default_pass_env() -> String {
 
 async fn build_apk(
     State(state): State<AppState>,
-    Json(params): Json<ApkParams>,
+    params: Result<Json<ApkParams>, JsonRejection>,
 ) -> Result<Json<Artifact>, ApiError> {
+    let params = parse_body(params)?;
     let keystore = keystore_from_env(
         params.keystore,
         params.ks_alias,
@@ -367,7 +433,8 @@ async fn build_apk(
         injection: None,
         profile: None,
     };
+    let ctx = state.run_ctx()?;
     Ok(Json(
-        apk::build_carrier(&state.ctx, &spec, Via::Flutter, keystore).await?,
+        apk::build_carrier(&ctx, &spec, Via::Flutter, keystore).await?,
     ))
 }

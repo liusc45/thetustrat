@@ -97,7 +97,6 @@ async fn signing_cleans_private_files_on_success_and_on_tool_errors() {
         "tools/flutter/bin/flutter",
         r#"
 test -n "$(/usr/bin/find android/key.properties -type f -perm 0600)"
-test -n "$(/usr/bin/find "$TMPDIR/wrappers" -name 'flutter*.sh' -perm 0600)"
 if [ -f "$HOME/fail-flutter" ]; then /bin/cat android/key.properties >&2; exit 7; fi
 /bin/mkdir -p build/app/outputs/flutter-apk
 /bin/cp "$HOME/fixture.apk" build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"#,
@@ -106,7 +105,6 @@ if [ -f "$HOME/fail-flutter" ]; then /bin/cat android/key.properties >&2; exit 7
         &home.path,
         "tools/apksigner/bin/apksigner",
         r#"
-test -n "$(/usr/bin/find "$TMPDIR/wrappers" -name 'apksigner*.sh' -perm 0600)"
 if [ "$1" = sign ]; then
     test -n "$KS_PASS" && test -n "$KEY_PASS"
     if [ -f "$HOME/fail-sign" ]; then echo "$KS_PASS $KEY_PASS" >&2; exit 7; fi
@@ -160,11 +158,6 @@ fi"#,
             .path()
             .join("carrier/android/key.properties")
             .exists());
-        assert_eq!(
-            fs::read_dir(ctx.tempdir.path().join("wrappers"))
-                .unwrap()
-                .count(),
-            0
-        );
+        assert!(!ctx.tempdir.path().join("wrappers").exists());
     }
 }

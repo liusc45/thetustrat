@@ -1,6 +1,5 @@
 use std::ffi::OsString;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -160,7 +159,7 @@ pub async fn generate(
     exec::run(ctx, tool, &args).await?.checked()?;
     let staged = ctx.tempdir.path().join(out_name(spec));
     let verified = verify::verify_or_retain(ctx, &staged, kind)?;
-    publish(&ctx.tempdir.path().join(out_name(spec)), &path)?;
+    crate::publish::publish(&ctx.tempdir.path().join(out_name(spec)), &path)?;
     Ok(Artifact {
         path,
         kind,
@@ -168,18 +167,6 @@ pub async fn generate(
         bytes: Some(verified.bytes),
         sha256: Some(verified.sha256),
     })
-}
-
-fn publish(staged: &Path, final_path: &Path) -> io::Result<()> {
-    let name = final_path.file_name().unwrap_or_default();
-    let tmp = final_path.with_file_name(format!(".{}.thetustrat-partial", name.to_string_lossy()));
-    if let Err(e) = std::fs::rename(staged, &tmp) {
-        if e.kind() != io::ErrorKind::CrossesDevices {
-            return Err(e);
-        }
-        std::fs::copy(staged, &tmp)?;
-    }
-    std::fs::rename(&tmp, final_path)
 }
 
 #[cfg(test)]
@@ -414,7 +401,8 @@ mod tests {
         s.out = None;
         s.lport = 0;
         assert!(to_argv(&s).is_err());
-        assert!(to_argv(&spec(crate::spec::RouteId::CmdSh, "10.0.0.5;rm -rf", 4444)).is_err());
+        // An injected LHOST dies at the boundary parse, before `to_argv` can see it.
+        assert!("10.0.0.5;rm -rf".parse::<crate::spec::Lhost>().is_err());
     }
 }
 

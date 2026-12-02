@@ -7,7 +7,7 @@ use common::{home, sha256, Home};
 use thetustrat::config::{Config, RunContext};
 use thetustrat::error::FatratError;
 use thetustrat::listener::{check_name, render_rc, write_rc, ListenerSpec, MCP_SAFE};
-use thetustrat::spec::RouteId;
+use thetustrat::spec::{Lhost, RouteId};
 use thetustrat::verify::ArtifactKind;
 
 const X64: &str = "use exploit/multi/handler\nset PAYLOAD windows/x64/meterpreter/reverse_tcp\nset LHOST 10.0.0.5\nset LPORT 4444\nset ExitOnSession false\nrun -z\n";
@@ -44,12 +44,9 @@ fn renders_the_golden_rc() {
 
 #[test]
 fn rejects_injection_free_payloads_and_bad_names() {
+    // Parse, don't validate: an injected LHOST never becomes a `Lhost` value.
     for lhost in ["10.0.0.5\n!cmd", "!cmd", "-x", "a b"] {
-        let err = render_rc(&spec(RouteId::WindowsX64Exe, lhost, 4444)).unwrap_err();
-        assert!(
-            matches!(err, FatratError::Spec { ref field, .. } if field == "/lhost"),
-            "{lhost:?}: {err}"
-        );
+        assert!(lhost.parse::<Lhost>().is_err(), "{lhost:?}");
     }
     let mut s = spec(RouteId::WindowsX64Exe, "10.0.0.5", 4444);
     s.payload = "windows/x64/meterpreter/reverse_https".into();
@@ -69,6 +66,25 @@ fn rejects_injection_free_payloads_and_bad_names() {
         );
     }
     assert!(check_name("rev_tcp_4444").is_ok());
+}
+
+#[test]
+fn profile_path_is_a_single_rc_token() {
+    let mut s = spec(RouteId::WindowsX64Http, "10.0.0.5", 8080);
+    for path in ["/tmp/p\n!id", "!p", "-p", "/tmp/a b/p"] {
+        s.profile = Some(path.into());
+        let err = render_rc(&s).unwrap_err();
+        assert!(
+            matches!(err, FatratError::Spec { ref field, .. } if field == "/profile"),
+            "{path:?}: {err}"
+        );
+    }
+    s.profile = Some("/etc/msf/lab.profile".into());
+    let rc = render_rc(&s).unwrap();
+    assert!(
+        rc.contains("set MALLEABLEC2 /etc/msf/lab.profile\nrun -z\n"),
+        "{rc}"
+    );
 }
 
 #[test]

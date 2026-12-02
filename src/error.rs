@@ -23,7 +23,8 @@ pub fn redact(input: &str) -> String {
                 + out[after_marker..]
                     .chars()
                     .take_while(|c| c.is_whitespace())
-                    .count();
+                    .map(char::len_utf8)
+                    .sum::<usize>();
             let value_start = value_start + usize::from(out[value_start..].starts_with('='));
             let end = out[value_start..]
                 .find(char::is_whitespace)
@@ -149,6 +150,14 @@ mod tests {
         assert_eq!(redact("pass:"), "pass:");
         assert_eq!(redact("password: hunter2"), "password: hunter2");
         assert_eq!(redact("clean line"), "clean line");
+    }
+
+    #[test]
+    fn redact_handles_multibyte_whitespace() {
+        assert_eq!(
+            redact("pass:\u{00a0}hunter2 x"),
+            "pass:\u{00a0}[REDACTED] x"
+        );
     }
 
     #[test]

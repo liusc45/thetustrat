@@ -62,10 +62,56 @@ fn lhost_accepts_ips_and_strict_hostnames() {
 }
 
 #[test]
-fn validate_rejects_bad_lhost_lport_and_out() {
-    assert!(spec(RouteId::CmdSh, "10.0.0.5 -x", 4444)
-        .validate()
-        .is_err());
+fn lhost_rejects_anything_but_an_ip_or_a_hostname() {
+    for bad in [
+        "10.0.0.5\n!id",
+        "10.0.0.5 -x",
+        "!cmd",
+        "-x",
+        "a b",
+        "host\n",
+        "é.example",
+        "a..b",
+        "",
+    ] {
+        assert!(bad.parse::<Lhost>().is_err(), "{bad:?}");
+        assert!(
+            serde_json::from_value::<Lhost>(serde_json::Value::String(bad.into())).is_err(),
+            "{bad:?}"
+        );
+    }
+    for host in ["auto", "h.example", "localhost"] {
+        assert_eq!(Lhost::from_str(host).unwrap(), Lhost::Host(host.into()));
+        assert_eq!(
+            serde_json::from_str::<Lhost>("\"h.example\"").unwrap(),
+            Lhost::Host("h.example".into())
+        );
+    }
+}
+
+#[test]
+fn lhost_accepts_scoped_and_bracketed_ipv6() {
+    for good in ["fe80::1%eth0", "fe80::1%3", "[fd00::1]", "[fe80::1%eth0]"] {
+        assert!(good.parse::<Lhost>().is_ok(), "{good}");
+        assert!(
+            serde_json::from_value::<Lhost>(serde_json::Value::String(good.into())).is_ok(),
+            "{good}"
+        );
+    }
+    for bad in [
+        "fe80::1%",
+        "fe80::1%eth 0",
+        "fe80::1%eth0\n!id",
+        "[fd00::1",
+        "not-an-ip%eth0",
+        "[10.0.0.5]",
+    ] {
+        assert!(bad.parse::<Lhost>().is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn validate_rejects_bad_lport_and_out() {
     let err = spec(RouteId::CmdSh, "10.0.0.5", 0).validate().unwrap_err();
     assert!(matches!(err, FatratError::Spec { ref field, .. } if field == "/lport"));
     for out in [

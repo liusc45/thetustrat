@@ -7,6 +7,22 @@ use common::{home, payload_args, pe_blob, recording_stub, sha256};
 use serde_json::Value;
 
 #[test]
+fn doctor_carrier_reports_the_flutter_pins() {
+    let home = home();
+    let (out, json) = home.json(&["doctor", "--carrier"]);
+    // No Flutter/Java/Android SDK in the test home: the report must fail, not pretend.
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json["ok"], false);
+    assert!(json["tools"].is_array());
+    let pins = json["pins"].as_array().unwrap();
+    assert!(pins
+        .iter()
+        .any(|p| p["name"] == "gradle wrapper pin" && p["ok"] == true));
+    assert!(pins.iter().any(|p| p["name"] == "flutter pin"));
+    assert!(pins.iter().any(|p| p["name"] == "java pin"));
+}
+
+#[test]
 fn dry_run_prints_argv_without_running_the_tool() {
     let home = home();
     home.touch_stub();
@@ -222,6 +238,9 @@ fn verify_cli_identifies_pe_and_zip() {
     assert_eq!(json["kind"], "PE");
     assert_eq!(json["bytes"], pe.len());
     assert_eq!(json["sha256"], sha256(&pe));
+    assert!(json["entropy"]
+        .as_f64()
+        .is_some_and(|e| (0.0..=8.0).contains(&e)));
     assert_eq!(json["pe"]["offset"], 64);
     assert_eq!(json["pe"]["machine"], "0x8664");
     assert_eq!(json["pe"]["arch"], "x86-64");
@@ -265,7 +284,10 @@ fn manifest_is_written_after_payload_without_secrets() {
     assert!(!text.contains("must-not-leak"), "{text}");
     let m: Value = serde_json::from_str(&text).unwrap();
     let data = fs::read(&blob).unwrap();
-    let (secs, hex) = m["run_id"].as_str().unwrap().split_once('-').unwrap();
+    let mut parts = m["run_id"].as_str().unwrap().split('-');
+    let secs = parts.next().unwrap();
+    let hex = parts.next().unwrap();
+    let _seq = parts.next().unwrap();
     assert_eq!(
         secs.parse::<u64>().unwrap(),
         m["started_at"].as_u64().unwrap()

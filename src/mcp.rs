@@ -29,9 +29,11 @@ pub struct FatratMcpServer {
 
 impl FatratMcpServer {
     pub fn new() -> Self {
-        Self {
-            sem: Arc::new(Semaphore::new(MAX_CONCURRENT_BUILDS)),
-        }
+        Self::with_slots(Arc::new(Semaphore::new(MAX_CONCURRENT_BUILDS)))
+    }
+
+    pub fn with_slots(sem: Arc<Semaphore>) -> Self {
+        Self { sem }
     }
 }
 
@@ -80,18 +82,11 @@ fn parse_route(name: &str) -> Result<RouteId, FatratError> {
 }
 
 fn parse_lhost(s: &str) -> Result<Lhost, FatratError> {
-    s.parse::<Lhost>()
-        .map_err(|_| spec_error("/lhost", s, "not an IP or RFC 1123 hostname"))
+    spec::parse_lhost(s)
 }
 
 fn secret(env: &str) -> Result<String, FatratError> {
-    env::var(env).map_err(|_| {
-        spec_error(
-            "/password_env",
-            env,
-            "environment variable is not set; passwords never travel on the command line",
-        )
-    })
+    crate::secret::env_secret(env)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -135,6 +130,8 @@ struct BackdoorApkParams {
     store_pass_env: String,
     key_pass_env: Option<String>,
     out: Option<String>,
+    /// Required when via=apktool
+    input: Option<PathBuf>,
 }
 
 fn artifact_value(artifact: &Artifact) -> Value {
@@ -335,9 +332,10 @@ impl FatratMcpServer {
             .await
             .map_err(|e| to_mcp_error(FatratError::Tool(e.to_string())))?;
         let ctx = make_ctx().map_err(to_mcp_error)?;
-        let artifact = apk::build_carrier(&ctx, &spec, via, keystore)
-            .await
-            .map_err(to_mcp_error)?;
+        let artifact =
+            apk::build_carrier_with_input(&ctx, &spec, via, keystore, p.input.as_deref())
+                .await
+                .map_err(to_mcp_error)?;
         ok_json(artifact_value(&artifact))
     }
 }

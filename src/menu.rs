@@ -9,7 +9,7 @@ use std::str::FromStr;
 use dialoguer::{console::Term, Confirm, Input, Select};
 use thetustrat::apk::Via;
 use thetustrat::cpp::{EncoderKind, Target};
-use thetustrat::post::{self, PostScript};
+use thetustrat::post::{self, PostScript, ScriptInfo};
 use thetustrat::pump::DEFAULT_MAX_BYTES;
 use thetustrat::spec::{Lhost, RouteId};
 
@@ -83,8 +83,9 @@ fn pick_route() -> dialoguer::Result<Option<RouteId>> {
     Ok(pick_index("Route", &names)?.and_then(|i| route_by_name(names[i])))
 }
 
-fn pick_script() -> dialoguer::Result<Option<PostScript>> {
-    let names: Vec<String> = post::list()
+fn script_labels() -> (Vec<String>, Vec<ScriptInfo>) {
+    let scripts = post::list();
+    let names = scripts
         .iter()
         .map(|info| {
             format!(
@@ -94,20 +95,33 @@ fn pick_script() -> dialoguer::Result<Option<PostScript>> {
             )
         })
         .collect();
+    (names, scripts)
+}
+
+fn pick_script() -> dialoguer::Result<Option<PostScript>> {
+    let (names, scripts) = script_labels();
     let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
-    let scripts = post::list();
     Ok(pick_index("Post script", &borrowed)?.and_then(|i| script_by_name(scripts[i].name)))
 }
 
-fn ask_lhost() -> dialoguer::Result<Lhost> {
+fn pick_autorun() -> dialoguer::Result<Option<PostScript>> {
+    let (mut names, scripts) = script_labels();
+    names.insert(0, "none".into());
+    let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
+    Ok(pick_index("Autorun post script", &borrowed)?.and_then(|i| {
+        if i == 0 {
+            None
+        } else {
+            script_by_name(scripts[i - 1].name)
+        }
+    }))
+}
+
+fn ask_lhost() -> dialoguer::Result<String> {
     Input::<String>::new()
         .with_prompt("LHOST (ip or RFC 1123 hostname)")
         .validate_with(|value: &String| Lhost::from_str(value).map(|_| ()))
         .interact_text()
-        .and_then(|value| {
-            Lhost::from_str(&value)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e).into())
-        })
 }
 
 fn ask_port() -> dialoguer::Result<u16> {
@@ -135,12 +149,19 @@ fn optional_session() -> dialoguer::Result<Option<u32>> {
     Input::<String>::new()
         .with_prompt("Session id (empty = current)")
         .allow_empty(true)
+        .validate_with(|value: &String| {
+            if value.is_empty() || value.parse::<u32>().is_ok() {
+                Ok(())
+            } else {
+                Err("expected an unsigned integer or empty")
+            }
+        })
         .interact_text()
         .map(|value| {
             if value.is_empty() {
                 None
             } else {
-                value.parse().ok()
+                Some(value.parse().expect("validated"))
             }
         })
 }
@@ -186,7 +207,7 @@ async fn interact() -> dialoguer::Result<()> {
                 };
                 let lhost = ask_lhost()?;
                 let lport = ask_port()?;
-                let autorun = pick_script()?;
+                let autorun = pick_autorun()?;
                 let rhosts = if autorun == Some(PostScript::PrivescWindows) {
                     optional_dc()?
                 } else {
@@ -225,7 +246,8 @@ async fn interact() -> dialoguer::Result<()> {
                     (None, None)
                 };
                 Command::Post(PostArgs {
-                    script,
+                    script: Some(script),
+                    list: false,
                     session: optional_session()?,
                     lhost,
                     lport,
@@ -296,6 +318,7 @@ async fn interact() -> dialoguer::Result<()> {
                 fix: false,
                 dry_run: false,
                 tool: None,
+                carrier: false,
             },
             Entry::Config => Command::Config,
             Entry::Credits => {

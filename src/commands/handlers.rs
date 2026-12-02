@@ -7,6 +7,7 @@ use thetustrat::config::{Config, RunContext};
 use thetustrat::cpp::{self, BuildSpec};
 use thetustrat::error::FatratError;
 use thetustrat::flutter;
+use thetustrat::iocs::{self, IocFormat};
 use thetustrat::listener::{self, ListenerSpec};
 use thetustrat::manifest::Manifest;
 use thetustrat::msfvenom::{self, Artifact};
@@ -15,7 +16,7 @@ use thetustrat::pump;
 use thetustrat::spec::{self, Injection, PayloadSpec, RouteId};
 use thetustrat::verify::ArtifactKind;
 
-use super::{ApkArgs, BuildArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs};
+use super::{ApkArgs, BuildArgs, IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs};
 use crate::cli::{Outcome, Run};
 
 pub(crate) fn context(
@@ -161,6 +162,26 @@ pub(crate) async fn listen(args: &ListenArgs, home: &Path) -> Result<Outcome, Fa
     let mut run = recorded(ctx, manifest, artifact, &[listener::DEP]).await?;
     run.launched = launched;
     Ok(Outcome::Run(run))
+}
+
+/// Read-only indicator surface: the presets, their YARA rule and their credential list.
+pub(crate) async fn iocs_cmd(args: &IocsArgs, _home: &Path) -> Result<Outcome, FatratError> {
+    let Some(name) = args.preset.clone() else {
+        return Ok(Outcome::Json(json!({ "presets": iocs::presets() })));
+    };
+    match args.format {
+        IocFormat::Json => Ok(Outcome::Json(
+            serde_json::to_value(iocs::preset(&name)?).map_err(crate::cli::json_err)?,
+        )),
+        IocFormat::Yara => Ok(Outcome::Text(iocs::yara(&name)?.to_owned())),
+        IocFormat::Credentials => {
+            let rows: Vec<serde_json::Value> = iocs::credentials(&name)?
+                .iter()
+                .map(|c| json!({ "user": c.user, "password": c.password, "weight": c.weight }))
+                .collect();
+            Ok(Outcome::Json(json!({ "credentials": rows })))
+        }
+    }
 }
 
 pub(crate) async fn post_cmd(args: &PostArgs, home: &Path) -> Result<Outcome, FatratError> {

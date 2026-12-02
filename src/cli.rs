@@ -46,6 +46,8 @@ pub enum Outcome {
     Doctor(DoctorReport),
     CarrierDoctor(thetustrat::flutter::CarrierDoctor),
     Config(Config),
+    /// Raw text output (e.g. a YARA rule): printed as is, not as JSON.
+    Text(String),
     /// Arbitrary JSON payload (e.g. `post --list`).
     Json(Value),
     /// Nothing to print: the subcommand owned stdout (MCP).
@@ -70,6 +72,7 @@ impl Outcome {
             Self::CarrierDoctor(report) => serde_json::to_value(report).map_err(json_err)?,
             Self::Config(config) => serde_json::to_value(config).map_err(json_err)?,
             Self::Json(value) => value.clone(),
+            Self::Text(text) => json!({ "text": text }),
             #[cfg(feature = "mcp")]
             Self::Silent => Value::Null,
         })
@@ -285,6 +288,7 @@ pub fn print_human(outcome: &Outcome) {
             )
         }
         Outcome::Doctor(report) => print_doctor(report),
+        Outcome::Text(text) => println!("{text}"),
         Outcome::CarrierDoctor(report) => {
             for tool in &report.tools {
                 println!(

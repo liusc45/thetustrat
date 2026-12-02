@@ -9,12 +9,13 @@ use std::str::FromStr;
 use dialoguer::{console::Term, Confirm, Input, Select};
 use thetustrat::apk::Via;
 use thetustrat::cpp::{EncoderKind, Target};
+use thetustrat::iocs::IocFormat;
 use thetustrat::post::{self, PostScript, ScriptInfo};
 use thetustrat::pump::DEFAULT_MAX_BYTES;
 use thetustrat::spec::{Lhost, RouteId};
 
 use crate::commands::{
-    ApkArgs, BuildArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs, VerifyArgs,
+    ApkArgs, BuildArgs, IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs, VerifyArgs,
 };
 use crate::{cli, Command};
 
@@ -28,6 +29,7 @@ enum Entry {
     Pump,
     Verify,
     Doctor,
+    Iocs,
     Config,
     Credits,
     Exit,
@@ -42,6 +44,7 @@ const ENTRIES: &[(&str, Entry)] = &[
     ("pump", Entry::Pump),
     ("verify", Entry::Verify),
     ("doctor", Entry::Doctor),
+    ("iocs", Entry::Iocs),
     ("config", Entry::Config),
     ("credits", Entry::Credits),
     ("exit", Entry::Exit),
@@ -315,6 +318,10 @@ async fn interact() -> dialoguer::Result<()> {
             }),
             Entry::Verify => Command::Verify(VerifyArgs {
                 file: file_path("File to identify")?,
+            }),
+            Entry::Iocs => Command::Iocs(IocsArgs {
+                preset: None,
+                format: IocFormat::Json,
             }),
             Entry::Doctor => Command::Doctor {
                 fix: false,

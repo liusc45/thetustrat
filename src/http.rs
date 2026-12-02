@@ -6,7 +6,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     extract::rejection::JsonRejection,
-    extract::State,
+    extract::{Query, State},
     http::{header, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -136,6 +136,7 @@ pub fn router(state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), limit_builds))
         .route("/v1/payloads", get(payloads))
         .route("/v1/doctor", get(doctor_route))
+        .route("/v1/iocs", get(iocs_route))
         .route("/v1/listener", post(create_listener))
         .route("/v1/post", post(post_script))
         .nest_service("/mcp", mcp)
@@ -284,6 +285,23 @@ async fn payloads() -> Json<Value> {
         })
         .collect();
     Json(json!(rows))
+}
+
+#[derive(Deserialize)]
+struct IocsQuery {
+    /// Preset name; omit to list the presets this build knows about
+    preset: Option<String>,
+}
+
+/// Read-only indicator surface, same as the `thetustrat iocs` command.
+async fn iocs_route(Query(params): Query<IocsQuery>) -> Result<Json<Value>, ApiError> {
+    let Some(name) = params.preset else {
+        return Ok(Json(json!({ "presets": crate::iocs::presets() })));
+    };
+    let set = crate::iocs::preset(&name)?;
+    Ok(Json(
+        serde_json::to_value(set).map_err(|e| FatratError::Tool(e.to_string()))?,
+    ))
 }
 
 async fn doctor_route(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {

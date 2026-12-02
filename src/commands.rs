@@ -2,7 +2,9 @@
 
 mod handlers;
 
-pub(crate) use handlers::{apk_cmd, build_cmd, context, listen, payload, post_cmd, pump_cmd};
+pub(crate) use handlers::{
+    apk_cmd, build_cmd, context, iocs_cmd, listen, payload, post_cmd, pump_cmd,
+};
 
 fn parse_badchar(value: &str) -> Result<u8, String> {
     let trimmed = value.trim();
@@ -23,6 +25,7 @@ use std::path::PathBuf;
 use clap::Args;
 use thetustrat::apk::Via;
 use thetustrat::cpp::{EncoderKind, Target};
+use thetustrat::iocs::IocFormat;
 use thetustrat::post::PostScript;
 use thetustrat::pump;
 use thetustrat::spec::{Encoder, RouteId};
@@ -130,6 +133,16 @@ pub(crate) struct PostArgs {
     /// Print the rendered .rc without writing it
     #[arg(long)]
     pub(crate) dry_run: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct IocsArgs {
+    /// Preset name; omit to list the presets this build knows about
+    #[arg(long)]
+    pub(crate) preset: Option<String>,
+    /// What to print for the preset
+    #[arg(long, value_enum, default_value = "json")]
+    pub(crate) format: IocFormat,
 }
 
 #[derive(Args)]

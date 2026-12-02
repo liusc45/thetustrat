@@ -99,7 +99,20 @@ async fn mcp_tools_in_memory() {
     let client = rmcp::service::serve_client((), client_io).await.unwrap();
 
     let tools = client.peer().list_tools(None).await.unwrap();
-    assert_eq!(tools.tools.len(), 5);
+    assert_eq!(tools.tools.len(), 6);
+    assert!(tools.tools.iter().any(|t| t.name == "iocs"));
+
+    let res = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("iocs")
+                .with_arguments(json!({ "preset": "mirai" }).as_object().unwrap().clone()),
+        )
+        .await
+        .unwrap();
+    let value = json_text(&res);
+    assert_eq!(value["table_key"], "0xDEADBEEF");
+    assert_eq!(value["effective_xor_byte"], "0x22");
 
     let res = client
         .peer()

@@ -397,3 +397,40 @@ fn verify_reports_elf_and_macho_architecture() {
     assert_eq!(json["macho"]["bits"], 32);
     assert_eq!(json["macho"]["arch"], "x86");
 }
+
+#[test]
+fn iocs_lists_the_presets_and_prints_their_artifacts() {
+    let home = home();
+
+    let (out, json) = home.json(&["iocs"]);
+    assert!(out.status.success());
+    assert_eq!(json["presets"][0], "mirai");
+
+    let (out, json) = home.json(&["iocs", "--preset", "mirai"]);
+    assert!(out.status.success());
+    assert_eq!(json["table_key"], "0xDEADBEEF");
+    assert_eq!(json["effective_xor_byte"], "0x22");
+    assert!(json["ports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p == &serde_json::json!(23)));
+
+    let (out, json) = home.json(&["iocs", "--preset", "mirai", "--format", "credentials"]);
+    assert!(out.status.success());
+    let creds = json["credentials"].as_array().unwrap();
+    assert!(creds.len() >= 60, "{}", creds.len());
+    assert!(creds
+        .iter()
+        .any(|c| c["user"] == "root" && c["password"] == "admin"));
+
+    // The YARA rule is raw text, not JSON.
+    let out = home.run(&["iocs", "--preset", "mirai", "--format", "yara"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("rule Mirai_StringTable_Xor22"));
+
+    let (out, json) = home.json(&["iocs", "--preset", "nope"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json["code"], "spec");
+    assert_eq!(json["field"], "/preset");
+}

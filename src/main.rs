@@ -13,8 +13,8 @@ use thetustrat::error::FatratError;
 use thetustrat::tools;
 
 use commands::{
-    apk_cmd, build_cmd, context, listen, payload, post_cmd, pump_cmd, ApkArgs, BuildArgs,
-    ListenArgs, PayloadArgs, PostArgs, PumpArgs, VerifyArgs,
+    apk_cmd, build_cmd, context, iocs_cmd, listen, payload, post_cmd, pump_cmd, ApkArgs, BuildArgs,
+    IocsArgs, ListenArgs, PayloadArgs, PostArgs, PumpArgs, VerifyArgs,
 };
 
 use crate::cli::Outcome;
@@ -66,6 +66,8 @@ enum Command {
     },
     /// Print the effective configuration
     Config,
+    /// Print the known indicator presets: the IOC set, its YARA rule or its credential list
+    Iocs(IocsArgs),
     /// Serve the same core over MCP on stdio (build with --features mcp; stdout is the protocol)
     #[cfg(feature = "mcp")]
     Mcp,
@@ -82,6 +84,7 @@ async fn run(command: &Command) -> Result<Outcome, FatratError> {
     let home = config::thetustrat_home()?;
     match command {
         Command::Config => Ok(Outcome::Config(Config::load(&home)?)),
+        Command::Iocs(args) => iocs_cmd(&args, &home).await,
         Command::Verify(args) => Ok(Outcome::Verify(cli::inspect(&args.file)?)),
         Command::Doctor {
             fix,

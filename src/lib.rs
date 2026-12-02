@@ -4,6 +4,7 @@ pub mod chainxor;
 pub mod encoder;
 #[cfg(feature = "http")]
 pub mod http;
+pub mod iocs;
 pub mod listener;
 pub mod manifest;
 #[cfg(feature = "mcp")]

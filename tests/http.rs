@@ -239,3 +239,21 @@ async fn exhausted_build_slots_return_busy_for_both_routes() {
     }
     assert_eq!(call(app, get("/health")).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn iocs_route_mirrors_the_cli() {
+    let (app, _home) = app(None);
+    let (status, body) = call(app.clone(), get("/v1/iocs")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["presets"][0], "mirai");
+
+    let (status, body) = call(app.clone(), get("/v1/iocs?preset=mirai")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["table_key"], "0xDEADBEEF");
+    assert_eq!(body["effective_xor_byte"], "0x22");
+
+    let (status, body) = call(app, get("/v1/iocs?preset=nope")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "spec");
+    assert_eq!(body["field"], "/preset");
+}

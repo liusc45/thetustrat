@@ -1,7 +1,7 @@
 # thetustrat
 
 ![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?logo=rust&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-106%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-167%20passed-brightgreen)
 ![Clippy](https://img.shields.io/badge/clippy-0%20warnings-brightgreen)
 ![Stage](https://img.shields.io/badge/Stage-v0.1.0-yellow)
 ![Legacy](https://img.shields.io/badge/Legacy-TheFatRat%20GPL--3.0-blue)
@@ -35,12 +35,12 @@ TheFatRat died of four things, and none of them was "not enough payloads":
 | Capability | TheFatRat (bash) | thetustrat |
 |---|---|---|
 | Host platform | Linux (Kali) | macOS · Linux · Windows (single binary) |
-| msfvenom payloads | Interactive menu | 11 closed routes, `--dry-run`, `--json` |
+| msfvenom payloads | Interactive menu | 13 closed routes, `--dry-run`, `--json` |
 | APK | smali injection (breaks on split APKs / v2-v3 signing) | Flutter carrier signed with your keystore, cert ≠ debug key |
 | Windows executables | 1,100 lines of `echo >> file.c` | Real C++ templates, reproducible flags, cross mingw or MSVC via `vswhere` |
 | Listeners | `.rc` + menu | Validated `.rc`, `--launch` CLI only, post-exploitation `--autorun` |
 | Post-exploitation | 5 scripts referencing deleted Metasploit modules | 13 scripts with modules verified against master on 2026-12-01 |
-| Encoders | Random shikata chains, no tests | `mmx` and `chainxor` in Rust with 20 tests and a documented decoder contract |
+| Encoders | Random shikata chains, no tests | `mmx` (x86) and `chainxor` v2 (one seed per 256-byte chunk: no size cap) with a versioned format, a golden vector and a Rust↔C++ differential test |
 | Errors | Buried logs | Stable serializable codes, self-correcting MCP agents |
 | Agent | — | MCP server (`rmcp`) on the same core (`mcp` feature) |
 | Provenance | — | `runs/<id>/manifest.json`: params, versions, SHA-256, timestamp |
@@ -127,9 +127,13 @@ Modules that carry a payload run with `run -j` so they never block the console. 
 
 ```bash
 thetustrat build --target windows-x64-gnu --shellcode sc.bin --dry-run
-thetustrat build --target windows-x86-gnu --shellcode sc.bin --encoder mmx       # x86 only
-thetustrat build --target windows-x64-msvc --shellcode sc.bin                     # Windows host only
+thetustrat build --target windows-x86-gnu --shellcode sc.bin --encoder mmx                  # x86 only (MMX stub)
+thetustrat build --target windows-x64-gnu --shellcode sc.bin --encoder chainxor             # any target, portable C++
+thetustrat build --target windows-x64-gnu --shellcode sc.bin --encoder chainxor --seed 0x0101010101010101 --badchars 00,0a,0d,ff
+thetustrat build --target windows-x64-msvc --shellcode sc.bin                                # Windows host only
 ```
+
+`chainxor` v2 searches one 32-bit seed per 256-byte chunk, so the cost no longer depends on the payload size (v1 could not go past ~2 KiB). The blob is versioned; a build fails hard if its serialized output still contains a badchar; `--dry-run` takes every decision a real build takes, only the compiler is skipped.
 
 Reproducible flags (`-Os -s --gc-sections -static-libgcc -static-libstdc++ --no-insert-timestamp -ffile-prefix-map`) → same input, same SHA-256. PE verification without executing: `MZ` → `PE\0\0` at `0x3c`, `Machine/Magic` consistent with the target. `x64 + mmx` is a clear error, not a broken build.
 
@@ -146,9 +150,17 @@ Generates the payload, packs it into a Flutter 3.50.1 project (Gradle 9.5.0 + AG
 
 ```bash
 thetustrat verify shell.exe          # type by magic bytes, size, SHA-256, PE header (offset, machine, arch)
+thetustrat verify lib.so              # ELF class + e_machine; Mach-O bits + cputype (same idea as the PE header)
 thetustrat pump sc.bin --target 1048576 --max 268435456
+thetustrat doctor --carrier           # Flutter/Java/Gradle/SDK pins of the APK carrier
+thetustrat iocs                       # IOC presets this build knows about (mirai)
+thetustrat iocs --preset mirai --format yara          # the YARA rule as text
+thetustrat iocs --preset mirai --format credentials   # the default-credential list (62 pairs)
+thetustrat audit --cidr 10.0.0.0/30 --ports 22,23,80 # lab inventory: needs scope.toml, never leaves it
 thetustrat config                    # effective configuration (TOML)
 ```
+
+`audit` is the lab-safe shape of a scanner: a TCP exposure scan with a concurrency cap and a rate cap, where every finding carries the banner that produced it. Each destination is checked against `scope.toml` right before the socket is opened, and without a scope the audit refuses to run. It never attempts a login and never distributes anything; the report lands under `output/audit/` as a manifest artifact. The `mirai` IOC preset is derived from public facts about that family (no code copied): see `reviews/mirai-integration-plan.md` for what was taken and what was deliberately left out.
 
 Every published artifact is recorded in `runs/<id>/manifest.json` (parameters, tool versions, SHA-256, timestamp): chain of custody for the engagement report and a way to check idempotency without re-running.
 
@@ -170,8 +182,14 @@ src/
   apk.rs         flutter | apktool facade
   doctor.rs      version checks + --fix
   manifest.rs    per-run provenance
-  mmx.rs         qword XOR encoder (8 tests)
-  chainxor.rs    chained XOR with diffusion, seed, badchars (12 tests)
+  encoder.rs     shared encoder primitives: O(1) badchars, trait, checked decode errors, metrics
+  mmx.rs         qword XOR encoder (x86 MMX decoder stub)
+  chainxor.rs    v2: one seed per 256-byte chunk, versioned format, golden vector
+  audit.rs       scope-guarded TCP exposure scan (concurrency + rate caps)
+  iocs.rs        IOC presets, YARA rule and credential list as functions
+  scope.rs       scope.toml: allowed CIDRs / domains / expiry, checked at the point of use
+  secret.rs      environment secrets readable only under THETUSTRAT_KEYSTORE_*
+  publish.rs     atomic publication: NamedTempFile + persist
   pump.rs        pure std pumper, atomic (7 tests)
   mcp.rs         MCP server on the same core (`mcp` feature)
   http.rs        axum: MCP Streamable HTTP + `/v1` JSON API, token/loopback gate (`http` feature)
@@ -213,11 +231,12 @@ THETUSTRAT_HTTP_TOKEN=... thetustrat serve --addr 0.0.0.0:8787   # outside loopb
 | GET | `/health` | — | `{ ok, name, version }` |
 | GET | `/v1/payloads` | — | route table (the one from `spec.rs`) |
 | GET | `/v1/doctor` | — | tool report (read-only) |
+| GET | `/v1/iocs` | `?preset=mirai` | IOC presets (read-only; same data as `thetustrat iocs`) |
 | POST | `/v1/payload` | `{ route, lhost, lport, encoder?, out? }` | verified artifact with SHA-256 |
 | POST | `/v1/listener` | `{ route, lhost, lport, name }` | written `.rc` (never launches msfconsole) |
 | POST | `/v1/post` | `{ script, session?, lhost?, lport?, rhosts? }` | post-exploitation `.rc` + content |
 | POST | `/v1/apk` | `{ lhost, lport, keystore, ks_alias, store_pass_env?, key_pass_env?, out? }` | signed, verified APK |
-| POST | `/mcp` | JSON-RPC | MCP Streamable HTTP: `doctor`, `list_payloads`, `generate_payload`, `create_listener`, `backdoor_apk` |
+| POST | `/mcp` | JSON-RPC | MCP Streamable HTTP: `doctor`, `iocs`, `list_payloads`, `generate_payload`, `create_listener`, `backdoor_apk` |
 
 Front-end security: unknown fields are rejected (`deny_unknown_fields`), without a token only loopback binds are allowed and any external bind without `THETUSTRAT_HTTP_TOKEN` is refused, `Host` allowlist against DNS rebinding, a 2-concurrent-build semaphore, errors with a stable `code` so an agent can self-correct. Keystore passwords **never** travel in the body: only the environment variable name.
 
@@ -228,7 +247,7 @@ Complementary to Metasploit's official MCP plugin (`load mcp`), which operates i
 - [x] Phases 0-1: diagnosis, foundation, 62 tests
 - [x] Phase 2: listener, manifest, `doctor --fix`, `verify`, pump CLI, Flutter carrier
 - [x] Phase 3: `build cpp`, `mmx`, `chainxor`, post-exploitation updated to 2026
-- [x] Phase 4: MCP stdio server + axum (`/mcp` Streamable HTTP, `/v1` JSON) — 106 tests with `--features http`
+- [x] Phase 4: MCP stdio server + axum (`/mcp` Streamable HTTP, `/v1` JSON) — 167 tests with `--all-features`
 - [ ] opencode skill (`skills/thetustrat/SKILL.md`)
 - [ ] apktool-injection route, Sliver/Donut adapters (this is where `trait Adapter` is born if needed)
 - [ ] Pending msfvenom flags: `-b` badchars, `-i` iterations, `-n` nopsled; 6.5 malleable HTTP profiles
@@ -247,11 +266,13 @@ Metasploit is a Rapid7 project; Flutter is a Google project.
 
 From the self-audit in `reviews/agy-gap-audit.md`, the honest state:
 
-- **The carriers are inert by design right now.** `build` (without `mmx`) and `apk` produce a
+- **Two of the carriers are still inert by design.** `build` without an encoder and `apk` produce a
   *verified container*, but the loader shim that would decode/run the payload is still a `TODO`
   in the templates (`templates/cpp/carrier.cpp`, `MainActivity.kt`). Treat those artifacts as
   build-system output, not as a working carrier; the lab roundtrip is pending. A warning is
-  printed on every such build.
+  printed on every such build. `build --encoder mmx` and `--encoder chainxor` *do* decode and run
+  the payload (chainxor since v2, with an RW → RX transition instead of RWX); their end-to-end
+  roundtrip is only meaningful inside the lab VM.
 - The Windows host build path now **type-checks for `x86_64-pc-windows-msvc`** (and CI checks
   it), but it is still untested end-to-end on a real Windows machine.
 - The HTTP `/v1/*` routes now share the `/mcp` Host allowlist (421 before auth), the build

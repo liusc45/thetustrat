@@ -17,11 +17,13 @@ MCP with `--features mcp`, HTTP+axum with `--features http`).
 
 ## Preferred interfaces
 
-1. **MCP** (`thetustrat mcp`, stdio): `doctor`, `list_payloads`, `generate_payload`,
+1. **MCP** (`thetustrat mcp`, stdio): `doctor`, `iocs`, `list_payloads`, `generate_payload`,
    `create_listener`, `backdoor_apk`.
 2. **HTTP** (`thetustrat serve --addr 127.0.0.1:8787`): `/health`, `/v1/payloads`, `/v1/doctor`,
-   `/v1/payload`, `/v1/listener`, `/v1/post`, `/v1/apk`; `/mcp` speaks Streamable HTTP.
-3. **CLI** for everything else (including `--launch` of msfconsole, which MCP/HTTP never does).
+   `/v1/iocs`, `/v1/payload`, `/v1/listener`, `/v1/post`, `/v1/apk`; `/mcp` speaks Streamable HTTP.
+3. **CLI** for everything else (including `--launch` of msfconsole, which MCP/HTTP never does, and
+   `audit`, the lab inventory scan, which is CLI-only on purpose: it touches the network and
+   refuses to run without a `scope.toml` that declares `allowed_cidrs`).
 
 ## Rules for agents
 

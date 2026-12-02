@@ -4,6 +4,20 @@
   <https://github.com/jgamblin/Mirai-Source-Code> (público, GPL-3.0).
 - Autor: opencode (K3.1 Pro). Pensado para revisión de codex/mimo antes de escribir código.
 
+## Estado (2026-12-01, al cierre de esta sesión)
+
+| Pieza | Estado |
+|---|---|
+| IOCs como funciones (`thetustrat iocs`, MCP `iocs`, `GET /v1/iocs`) + regla YARA + lista de credenciales | **Hecho** — `src/iocs.rs`, `assets/` |
+| Escáner de exposición acotado por `scope.toml` (Fase 2, sin fuerza bruta ni loader) | **Hecho** — `src/audit.rs`, `thetustrat audit` |
+| Tabla de strings ofuscada por build (Fase 1) | Pendiente |
+| `runs list/show/diff`, `iocs` por run, `replay` (Fase 3) | Pendiente |
+| Bot, killer, loader, C2 propio, floods | Fuera, por diseño (sección 4) |
+
+Revisiones hechas sobre lo implementado: codex (cinco hallazgos reales sobre el encoder v2,
+corregidos) y agy (cinco sobre el audit y el scope, incluido un bypass con `scope.toml` sin
+CIDRs, corregidos con test). Ver `reviews/agy-audit-2.md`.
+
 ## 0. Aviso de licencia (esto va primero porque acabamos de relicenciar)
 
 `Mirai-Source-Code` es **GPL-3.0** (`LICENSE.md`, 35 KB). `thetustrat` pasó a **MIT** hace un
@@ -31,7 +45,6 @@ autónomo**. Sin loader no hay autopropagación; sin C2 no hay control; sin floo
 Eso define qué se puede y qué no se puede trazer.
 
 ## 2. Lo que `thetustrat` ya tiene y Mirai no
-
 | Guardarraíl de Mirai | Contraparte en `thetustrat` |
 |---|---|
 | Escanea internet aleatorio, sin ningún límite | `scope.toml`: `allowed_cidrs`, `allowed_domains`, `expires_at` (ya implementado, deny-by-default) |
